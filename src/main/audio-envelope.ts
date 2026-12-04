@@ -25,15 +25,41 @@ export class EnvelopeAccumulator {
   }
 }
 
+export type EnvelopeConsumer = "colors" | "waveform";
+
 export class AudioEnvelopeService {
   private generation = 0;
   private stop?: () => void;
   private exited: Promise<void> = Promise.resolve();
   private cache = new Map<string, AudioEnvelope>();
-  cancel(): void { this.generation++; this.stop?.(); }
+  // One analysis runs at a time. Consumers asking for the same file share it,
+  // and it stops only when every consumer has cancelled.
+  private pending?: { path: string; consumers: Set<EnvelopeConsumer>; result: Promise<AudioEnvelope | undefined> };
 
-  async analyze(path: string): Promise<AudioEnvelope | undefined> {
-    this.cancel();
+  cancel(consumer: EnvelopeConsumer = "colors"): void {
+    if (this.pending) {
+      this.pending.consumers.delete(consumer);
+      if (this.pending.consumers.size > 0) return;
+      this.pending = undefined;
+    }
+    this.stopAll();
+  }
+
+  analyze(path: string, consumer: EnvelopeConsumer = "colors"): Promise<AudioEnvelope | undefined> {
+    if (this.pending?.path === path) {
+      this.pending.consumers.add(consumer);
+      return this.pending.result;
+    }
+    const pending = { path, consumers: new Set([consumer]), result: this.run(path) };
+    this.pending = pending;
+    void pending.result.finally(() => { if (this.pending === pending) this.pending = undefined; });
+    return pending.result;
+  }
+
+  private stopAll(): void { this.generation++; this.stop?.(); }
+
+  private async run(path: string): Promise<AudioEnvelope | undefined> {
+    this.stopAll();
     const generation = this.generation;
     await this.exited;
     if (generation !== this.generation) return;

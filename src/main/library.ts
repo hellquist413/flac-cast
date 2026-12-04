@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import type { Stats } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { nativeImage } from "electron";
 import { parseFile } from "music-metadata";
@@ -62,7 +63,7 @@ export class LibraryManager {
     const requested = new Set(folders.map(normalizeFolderKey));
     const records = (await this.readCache()).libraries
       .filter((library) => requested.has(normalizeFolderKey(library.folder)))
-      .flatMap((library) => library.tracks);
+      .flatMap((library) => library.tracks.map((track) => ({ ...track, libraryFolder: library.folder })));
     return this.materialize(sortAndDedupe(records));
   }
 
@@ -118,12 +119,12 @@ export class LibraryManager {
     }
     records.sort(compareCachedTracks);
     if (previous && sameCachedTracks(previous.tracks, records)) {
-      return { tracks: await this.materialize(previous.tracks), changed: false };
+      return { tracks: await this.materialize(previous.tracks.map((track) => ({ ...track, libraryFolder: folder }))), changed: false };
     }
     cache.libraries = cache.libraries.filter((library) => normalizeFolderKey(library.folder) !== key);
     cache.libraries.push({ folder, tracks: records });
     await this.writeCache(cache);
-    return { tracks: await this.materialize(records), changed: true };
+    return { tracks: await this.materialize(records.map((track) => ({ ...track, libraryFolder: folder }))), changed: true };
   }
 
   private async readTrack(
@@ -163,7 +164,7 @@ export class LibraryManager {
     return { fileName, format };
   }
 
-  private async materialize(records: CachedTrack[]): Promise<Track[]> {
+  private async materialize(records: Array<CachedTrack & { libraryFolder: string }>): Promise<Track[]> {
     const artworkEndpoints = new Map<string, Promise<ArtworkEndpoint | undefined>>();
     return Promise.all(records.map(async (record) => {
       const media = this.mediaServer.register(record.filePath);
@@ -176,7 +177,7 @@ export class LibraryManager {
         bitrate: record.bitrate, fileExtension: record.fileExtension ?? extname(record.filePath).toLowerCase(),
         contentType: record.contentType ?? contentTypeForExtension(extname(record.filePath)),
         trackNumber: record.trackNumber, discNumber: record.discNumber,
-        addedAtMs: record.addedAtMs,
+        addedAtMs: record.addedAtMs, libraryFolder: record.libraryFolder,
         artworkUrl: artwork?.localUrl, castArtworkUrl: artwork?.castUrl,
         localUrl: media.localUrl, castUrl: media.castUrl
       } satisfies Track;
@@ -308,18 +309,30 @@ async function findExternalArtwork(folder: string, cache: Map<string, Promise<Ar
 
 const AUDIO_EXTENSIONS = new Set([".flac", ".wav", ".wave", ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".aif", ".aiff", ".alac"]);
 
-async function findAudioFiles(folder: string): Promise<AudioFile[]> {
+export function isAudioFilePath(filePath: string): boolean {
+  return AUDIO_EXTENSIONS.has(extname(filePath).toLowerCase());
+}
+
+/** A library entry is a folder scanned recursively, or a single audio file. */
+async function findAudioFiles(root: string): Promise<AudioFile[]> {
+  const details = await stat(root);
+  if (details.isFile()) return isAudioFilePath(root) ? [toAudioFile(root, details)] : [];
+  return findAudioFilesInFolder(root);
+}
+
+function toAudioFile(filePath: string, details: Stats): AudioFile {
+  const filesystemCreatedMs = validFileTimestamp(details.birthtimeMs)
+    ?? validFileTimestamp(details.ctimeMs)
+    ?? details.mtimeMs;
+  return { filePath, fileSize: details.size, modifiedMs: details.mtimeMs, filesystemCreatedMs };
+}
+
+async function findAudioFilesInFolder(folder: string): Promise<AudioFile[]> {
   const result: AudioFile[] = [];
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const filePath = join(folder, entry.name);
-    if (entry.isDirectory()) result.push(...await findAudioFiles(filePath));
-    else if (entry.isFile() && AUDIO_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
-      const details = await stat(filePath);
-      const filesystemCreatedMs = validFileTimestamp(details.birthtimeMs)
-        ?? validFileTimestamp(details.ctimeMs)
-        ?? details.mtimeMs;
-      result.push({ filePath, fileSize: details.size, modifiedMs: details.mtimeMs, filesystemCreatedMs });
-    }
+    if (entry.isDirectory()) result.push(...await findAudioFilesInFolder(filePath));
+    else if (entry.isFile() && isAudioFilePath(entry.name)) result.push(toAudioFile(filePath, await stat(filePath)));
   }
   return result;
 }
@@ -338,7 +351,7 @@ function contentTypeForExtension(value: string): string {
   }
 }
 
-function sortAndDedupe(records: CachedTrack[]): CachedTrack[] {
+function sortAndDedupe<T extends CachedTrack>(records: T[]): T[] {
   const unique = new Map(records.map((record) => [normalizeFolderKey(record.filePath), record]));
   return [...unique.values()].sort(compareCachedTracks);
 }

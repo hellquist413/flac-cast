@@ -1,9 +1,9 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { HiresApi } from "../shared/contracts.js";
 
 const api: HiresApi = {
-  analyzeAudio: (localUrl) => ipcRenderer.invoke("audio:analyze", localUrl),
-  cancelAudioAnalysis: () => ipcRenderer.invoke("audio:cancel-analysis"),
+  analyzeAudio: (localUrl, consumer) => ipcRenderer.invoke("audio:analyze", localUrl, consumer),
+  cancelAudioAnalysis: (consumer) => ipcRenderer.invoke("audio:cancel-analysis", consumer),
   onPlayerVisualVisibility: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, visible: boolean) => listener(visible);
     ipcRenderer.on("player:visual-visibility", handler);
@@ -20,7 +20,9 @@ const api: HiresApi = {
   setUiScale: (scale) => ipcRenderer.invoke("ui:set-scale", scale),
   loadSavedLibrary: () => ipcRenderer.invoke("library:saved"),
   refreshLibrary: () => ipcRenderer.invoke("library:refresh"),
-  chooseLibrary: () => ipcRenderer.invoke("library:choose"),
+  chooseLibrary: (kind) => ipcRenderer.invoke("library:choose", kind),
+  addLibraryPaths: (paths) => ipcRenderer.invoke("library:add-paths", paths),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
   removeLibrary: (folder) => ipcRenderer.invoke("library:remove", folder),
   revealTrack: (localUrl) => ipcRenderer.invoke("track:reveal", localUrl),
   trashTrack: (localUrl, title, trackId) => ipcRenderer.invoke("track:trash", localUrl, title, trackId),

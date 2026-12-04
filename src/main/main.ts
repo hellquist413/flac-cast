@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { stat, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { LibraryManager, LibraryUnavailableError } from "./library.js";
+import { isAudioFilePath, LibraryManager, LibraryUnavailableError } from "./library.js";
 import { LibraryWatcher } from "./library-watcher.js";
 import { MediaServer } from "./media-server.js";
 import {
@@ -16,7 +16,7 @@ import {
 import { CastDiagnostics, diagnosticMediaId, timeCastStage, type CastTiming } from "./cast-diagnostics.js";
 import { LosslessTranscoder } from "./lossless-transcoder.js";
 import { LyricsService } from "./lyrics.js";
-import { AudioEnvelopeService } from "./audio-envelope.js";
+import { AudioEnvelopeService, type EnvelopeConsumer } from "./audio-envelope.js";
 import { PreferencesStore } from "./preferences.js";
 import type { CastDeliveryMode, CastQueueRequest, CastTrack, LibraryResult, PlaybackCommand, TaskbarPlaybackState } from "../shared/contracts.js";
 
@@ -348,22 +348,67 @@ async function createWindow(): Promise<void> {
   }
 }
 
-ipcMain.handle("library:choose", async (event): Promise<LibraryResult> => {
+ipcMain.handle("library:choose", async (event, kind?: unknown): Promise<LibraryResult> => {
   const parentWindow = BrowserWindow.fromWebContents(event.sender);
-  const options: Electron.OpenDialogOptions = {
-    title: nativeText("selectMusicFolder"),
-    properties: ["openDirectory"]
-  };
+  const options: Electron.OpenDialogOptions = kind === "files"
+    ? {
+      title: nativeText("selectMusicFiles"),
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: nativeText("audioFiles"), extensions: ["flac", "wav", "wave", "mp3", "m4a", "aac", "ogg", "oga", "opus", "aif", "aiff", "alac"] }]
+    }
+    : { title: nativeText("selectMusicFolder"), properties: ["openDirectory"] };
   const selection = parentWindow
     ? await dialog.showOpenDialog(parentWindow, options)
     : await dialog.showOpenDialog(options);
-  if (selection.canceled || !selection.filePaths[0]) return getLibraryResult();
-
-  const folder = selection.filePaths[0];
-  await preferences.addLibraryFolder(folder);
-  libraryWatcher.setFolders(preferences.getLibraryFolders());
-  return refreshLibraries([folder]);
+  if (selection.canceled || selection.filePaths.length === 0) return getLibraryResult();
+  return addLibraryEntries(selection.filePaths);
 });
+
+// Paths dropped from Finder. Only existing folders and supported audio files
+// become library entries; anything else is ignored.
+ipcMain.handle("library:add-paths", async (_event, paths: unknown): Promise<LibraryResult> => {
+  if (!Array.isArray(paths)) return getLibraryResult();
+  const entries: string[] = [];
+  for (const path of paths.slice(0, 500)) {
+    if (typeof path !== "string" || !isAbsolute(path)) continue;
+    try {
+      const details = await stat(path);
+      if (details.isDirectory() || (details.isFile() && isAudioFilePath(path))) entries.push(path);
+    } catch { /* Missing or unreadable paths are skipped. */ }
+  }
+  if (entries.length === 0) return getLibraryResult();
+  const result = await addLibraryEntries(entries);
+  result.addedTrackIds = result.tracks
+    .filter((track) => {
+      const filePath = mediaServer.resolveFile(track.localUrl);
+      return filePath !== undefined && entries.some((entry) => isWithinOrSame(entry, resolve(filePath)));
+    })
+    .map((track) => track.id);
+  return result;
+});
+
+// Entries already inside a library folder are not added again; that folder
+// is refreshed instead so a newly copied file shows up at once.
+async function addLibraryEntries(entries: string[]): Promise<LibraryResult> {
+  const existing = preferences.getLibraryFolders();
+  const covering = (entry: string) => existing.find((folder) => isWithinOrSame(folder, resolve(entry)));
+  const added = entries.filter((entry) => !covering(entry));
+  if (added.length > 0) {
+    await preferences.setLibraryFolders([...existing, ...added]);
+    libraryWatcher.setFolders(preferences.getLibraryFolders());
+  }
+  const refresh = new Set([...added, ...entries.flatMap((entry) => covering(entry) ?? [])]);
+  return refreshLibraries([...refresh]);
+}
+
+function envelopeConsumer(value: unknown): EnvelopeConsumer {
+  return value === "waveform" ? "waveform" : "colors";
+}
+
+function isWithinOrSame(folder: string, filePath: string): boolean {
+  const relativePath = relative(resolve(folder), filePath);
+  return relativePath === "" || (relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath));
+}
 
 ipcMain.handle("library:saved", async (): Promise<LibraryResult> => {
   return getLibraryResult();
@@ -514,8 +559,8 @@ ipcMain.handle("ui:set-scale", (event, scale: number) => {
   return safeScale;
 });
 
-ipcMain.handle("audio:cancel-analysis", () => audioEnvelopeService.cancel());
-ipcMain.handle("audio:analyze", async (event, localUrl: string) => {
+ipcMain.handle("audio:cancel-analysis", (_event, consumer?: unknown) => audioEnvelopeService.cancel(envelopeConsumer(consumer)));
+ipcMain.handle("audio:analyze", async (event, localUrl: string, consumer?: unknown) => {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window?.isVisible() || window.isMinimized()) return;
   const source = resolveLibraryTrack(localUrl);
@@ -524,7 +569,7 @@ ipcMain.handle("audio:analyze", async (event, localUrl: string) => {
   const prepared = [...preparedCastTracks.values()].find((entry) => entry.sourcePath === source.filePath && existsSync(entry.filePath));
   const path = prepared?.filePath ?? source.filePath;
   const release = transcoder.holdFile(path);
-  try { return await audioEnvelopeService.analyze(path); }
+  try { return await audioEnvelopeService.analyze(path, envelopeConsumer(consumer)); }
   finally { release(); }
 });
 
@@ -864,6 +909,7 @@ function resolveLibraryTrack(localUrl: string): { filePath: string; libraryFolde
   for (const libraryFolder of preferences.getLibraryFolders()) {
     const folderPath = resolve(libraryFolder);
     const pathWithinFolder = relative(folderPath, filePath);
+    if (filePath === folderPath) return { filePath, libraryFolder };
     if (pathWithinFolder && pathWithinFolder !== ".." && !pathWithinFolder.startsWith(`..${sep}`) && !isAbsolute(pathWithinFolder)) {
       return { filePath, libraryFolder };
     }
@@ -950,14 +996,14 @@ function updateTrayMenu(window: BrowserWindow): void {
   tray.on("click", showWindow);
 }
 
-type NativeTextKey = "selectMusicFolder" | "deleteMusicFile" | "moveTrackToTrash" | "thisTrack" | "deleteOriginalDetail"
+type NativeTextKey = "selectMusicFolder" | "selectMusicFiles" | "audioFiles" | "deleteMusicFile" | "moveTrackToTrash" | "thisTrack" | "deleteOriginalDetail"
   | "cancel" | "moveToTrash" | "trashUnavailable" | "locationNoTrash" | "nasPermanentDetail" | "deletePermanently"
   | "selectPlaylistArtwork" | "images" | "previousTrack" | "nextTrack" | "pause" | "play" | "openFlacCast" | "quit"
   | "uninstallFlacCast" | "confirmUninstall" | "uninstallDetail" | "uninstall";
 
 function nativeText(key: NativeTextKey, variables: Record<string, string> = {}): string {
   const english: Record<NativeTextKey, string> = {
-    selectMusicFolder: "Select a music folder", deleteMusicFile: "Delete music file", moveTrackToTrash: "Move “{title}” to the Recycle Bin?",
+    selectMusicFolder: "Select a music folder", selectMusicFiles: "Select songs", audioFiles: "Audio", deleteMusicFile: "Delete music file", moveTrackToTrash: "Move “{title}” to the Recycle Bin?",
     thisTrack: "this track", deleteOriginalDetail: "This deletes the original file, not only its Flac Cast entry.", cancel: "Cancel",
     moveToTrash: "Move to Recycle Bin", trashUnavailable: "The Recycle Bin is unavailable",
     locationNoTrash: "This location cannot move the file to the Recycle Bin.",
@@ -968,7 +1014,7 @@ function nativeText(key: NativeTextKey, variables: Record<string, string> = {}):
     uninstallDetail: "Playback will stop and Windows will remove the application. Your music files will not be modified.", uninstall: "Uninstall"
   };
   const spanish: Record<NativeTextKey, string> = {
-    selectMusicFolder: "Selecciona tu carpeta de música", deleteMusicFile: "Eliminar archivo de música", moveTrackToTrash: "¿Mover “{title}” a la Papelera?",
+    selectMusicFolder: "Selecciona tu carpeta de música", selectMusicFiles: "Selecciona canciones", audioFiles: "Audio", deleteMusicFile: "Eliminar archivo de música", moveTrackToTrash: "¿Mover “{title}” a la Papelera?",
     thisTrack: "esta canción", deleteOriginalDetail: "Se eliminará el archivo original, no solo su entrada en Flac Cast.", cancel: "Cancelar",
     moveToTrash: "Mover a la Papelera", trashUnavailable: "La Papelera no está disponible",
     locationNoTrash: "Esta ubicación no permite mover el archivo a la Papelera.",

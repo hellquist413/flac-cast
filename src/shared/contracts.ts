@@ -13,6 +13,8 @@ export type Track = {
   trackNumber?: number;
   discNumber?: number;
   addedAtMs?: number;
+  /** The library entry (folder or single file) the track was found in. */
+  libraryFolder?: string;
   artworkUrl?: string;
   castArtworkUrl?: string;
   localUrl: string;
@@ -129,13 +131,16 @@ export type LibraryResult = {
   refreshWarning?: string;
   unavailableFolders?: string[];
   changed?: boolean;
+  /** Tracks found under the paths of a library:add-paths call, in library order. */
+  addedTrackIds?: string[];
 };
 
 export type AudioEnvelope = { step: number; levels: Float32Array };
 
 export type HiresApi = {
-  analyzeAudio(localUrl: string): Promise<AudioEnvelope | undefined>;
-  cancelAudioAnalysis(): Promise<void>;
+  /** RMS envelope of a library track; "colors" and "waveform" share one analysis. */
+  analyzeAudio(localUrl: string, consumer?: "colors" | "waveform"): Promise<AudioEnvelope | undefined>;
+  cancelAudioAnalysis(consumer?: "colors" | "waveform"): Promise<void>;
   onPlayerVisualVisibility(listener: (visible: boolean) => void): () => void;
   getAppVersion(): Promise<string>;
   canUninstallApp(): Promise<boolean>;
@@ -148,7 +153,9 @@ export type HiresApi = {
   setUiScale(scale: number): Promise<number>;
   loadSavedLibrary(): Promise<LibraryResult>;
   refreshLibrary(): Promise<LibraryResult>;
-  chooseLibrary(): Promise<LibraryResult>;
+  chooseLibrary(kind?: "folder" | "files"): Promise<LibraryResult>;
+  addLibraryPaths(paths: string[]): Promise<LibraryResult>;
+  getPathForFile(file: File): string;
   removeLibrary(folder: string): Promise<LibraryResult>;
   revealTrack(localUrl: string): Promise<boolean>;
   trashTrack(localUrl: string, title: string, trackId: string): Promise<LibraryResult | undefined>;
