@@ -172,11 +172,14 @@ async function createWindow(): Promise<void> {
     height: savedWindow?.height ?? 760,
     x: savedWindow?.x,
     y: savedWindow?.y,
-    minWidth: 760,
-    minHeight: 520,
+    minWidth: 360,
+    minHeight: 480,
     title: "Flac Cast",
     icon: join(app.getAppPath(), "assets", "icon.png"),
     autoHideMenuBar: true,
+    // macOS: no title bar; the renderer header is the drag region and keeps
+    // room for the traffic lights.
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 12, y: 12 } } : {}),
     backgroundColor: "#101210",
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),

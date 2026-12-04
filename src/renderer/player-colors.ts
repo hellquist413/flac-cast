@@ -7,6 +7,11 @@ type Snapshot = { url?: string; artwork?: string; playing: boolean; time: number
 const FALLBACK: RGB = [199, 243, 107];
 const KEY = "flac-cast-player-colors";
 
+function themeAccent(): RGB {
+  const rgb = getComputedStyle(document.documentElement).getPropertyValue("--player-accent-rgb").trim().split(/\s+/).map(Number);
+  return rgb.length === 3 && rgb.every(Number.isFinite) ? rgb as RGB : FALLBACK;
+}
+
 export function normalizeColors(value: Partial<Settings> | null): Settings {
   const bounded = (v: unknown, min: number, max: number, fallback: number) => typeof v === "number" && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
   return { mode: value?.mode === "off" || value?.mode === "animated" ? value.mode : "static",
@@ -164,7 +169,9 @@ export class PlayerColors {
     const state = this.snapshot();
     const off = this.settings.mode === "off";
     const moving = !this.reduced.matches && this.settings.mode === "animated";
-    const rgb = off ? [177, 185, 175] : moving ? cycleColor(this.palette, this.phase) : this.palette[0]!;
+    const accent = this.palette.includes(FALLBACK) ? themeAccent() : undefined;
+    const palette = accent ? this.palette.map((color) => color === FALLBACK ? accent : color) : this.palette;
+    const rgb = off ? [177, 185, 175] : moving ? cycleColor(palette, this.phase) : palette[0]!;
     const index = Math.max(0, state.time / (this.envelope?.step ?? .1));
     const bins = this.envelope?.levels;
     const lower = Math.floor(index);

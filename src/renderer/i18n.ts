@@ -7,6 +7,32 @@ const en = {
   displayAuto: "Auto",
   displaySdr: "SDR",
   displayHdr: "HDR",
+  settings: "Settings",
+  font: "Font",
+  fontThemeDefault: "Avenir Next (default)",
+  foldersView: "Folders",
+  trackGrouping: "Track view",
+  previousOption: "Previous option",
+  nextOption: "Next option",
+  fontMono: "Monospace",
+  fontSans: "Sans-serif",
+  fontSerif: "Serif",
+  addSongs: "Add songs",
+  volumeDown: "Volume down",
+  volumeUp: "Volume up",
+  previousTrackLabel: "PREVIOUS TRACK",
+  nextTrackLabel: "NEXT TRACK",
+  qrHelp: "Scan to search for this song on Startpage.",
+  searchCode: "Show search code",
+  waveform: "Waveform",
+  settingOn: "On",
+  settingOff: "Off",
+  showInList: "Show in list",
+  showSearchCode: "Show a search code for {title}",
+  dropToAdd: "Drop folders or songs to add them to your library",
+  theme: "Theme",
+  themeLime: "Lime",
+  themeGraphite: "Graphite",
   playerColors: "Player colors",
   colorMode: "Color mode",
   colorOff: "No album color",
@@ -271,7 +297,7 @@ const es: Record<TranslationKey, string> = {
   colorReady: "Análisis listo. El efecto sigue la posición de reproducción, no el control de volumen.",
   colorUnavailable: "Análisis no disponible o agotó el tiempo de espera. Los colores de portada siguen disponibles.",
   colorReduced: "El sistema solicita reducir el movimiento: la animación y la reacción musical están pausadas.",
-  localPlayer: "REPRODUCTOR LOCAL", language: "Idioma", displayMode: "Modo visual", displayAuto: "Auto", displaySdr: "SDR", displayHdr: "HDR", libraries: "Bibliotecas", libraryView: "Vista de biblioteca",
+  localPlayer: "REPRODUCTOR LOCAL", language: "Idioma", displayMode: "Modo visual", displayAuto: "Auto", displaySdr: "SDR", displayHdr: "HDR", settings: "Ajustes", font: "Fuente", fontThemeDefault: "Avenir Next (predeterminada)", foldersView: "Carpetas", trackGrouping: "Vista de canciones", previousOption: "Opción anterior", nextOption: "Opción siguiente", fontMono: "Monoespaciada", fontSans: "Sans serif", fontSerif: "Serif", addSongs: "Agregar canciones", volumeDown: "Bajar volumen", volumeUp: "Subir volumen", previousTrackLabel: "CANCIÓN ANTERIOR", nextTrackLabel: "SIGUIENTE CANCIÓN", qrHelp: "Escanea para buscar esta canción en Startpage.", searchCode: "Mostrar código de búsqueda", waveform: "Forma de onda", settingOn: "Activada", settingOff: "Desactivada", showInList: "Mostrar en la lista", showSearchCode: "Mostrar un código de búsqueda para {title}", dropToAdd: "Suelta carpetas o canciones para agregarlas a tu biblioteca", theme: "Tema", themeLime: "Lima", themeGraphite: "Grafito", libraries: "Bibliotecas", libraryView: "Vista de biblioteca",
   navigationHistory: "Historial de navegación", navigateBack: "Atrás", navigateForward: "Adelante",
   tracks: "Pistas", albums: "Álbumes", artists: "Artistas", playlists: "Playlists", about: "Acerca de",
   aboutApp: "ACERCA DE FLAC CAST", aboutDescription: "Un reproductor de audio de alta resolución, local primero y compatible con Google Cast.",
@@ -385,6 +411,9 @@ export function applyDocumentTranslations(root: ParentNode = document): void {
   });
   root.querySelectorAll<HTMLElement>("[data-i18n-aria]").forEach((element) => {
     element.setAttribute("aria-label", t(element.dataset.i18nAria as TranslationKey));
+  });
+  root.querySelectorAll<HTMLOptGroupElement>("optgroup[data-i18n-label]").forEach((element) => {
+    element.label = t(element.dataset.i18nLabel as TranslationKey);
   });
   root.querySelectorAll<HTMLInputElement>("[data-i18n-placeholder]").forEach((element) => {
     element.placeholder = t(element.dataset.i18nPlaceholder as TranslationKey);
