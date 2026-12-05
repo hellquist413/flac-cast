@@ -47,7 +47,7 @@ const hueInputs = Array.from(document.querySelectorAll<HTMLInputElement>("input[
 const resetColorsButton = document.querySelector<HTMLButtonElement>("#reset-colors")!;
 const titleContrastInput = document.querySelector<HTMLInputElement>("#title-contrast")!;
 const TITLE_CONTRAST_KEY = "flac-cast-title-contrast";
-const DEFAULT_TITLE_CONTRAST = 60;
+const DEFAULT_TITLE_CONTRAST = 97;
 // Seconds the visualizer's silent copy may drift from the receiver before it seeks.
 const CAST_SHADOW_MAX_DRIFT = 0.3;
 const themeSelect = document.querySelector<HTMLSelectElement>("#theme")!;
@@ -4622,7 +4622,7 @@ function setHeaderSettingsOpen(open: boolean): void {
 }
 
 function normalizeTheme(value: string | null | undefined): Theme {
-  return value === "graphite" ? value : "lime";
+  return value === "lime" ? value : "graphite";
 }
 
 function initializeTheme(): void {

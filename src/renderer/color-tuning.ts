@@ -15,6 +15,8 @@ const GROUPS: Record<HueGroup, { names: string[]; shifted?: string[]; chromaFloo
   background: { names: ["--bg", "--surface", "--surface-2", "--surface-3", "--panel", "--hdr-bg"], chromaFloor: 0.02 }
 };
 const STORAGE_KEY = "flac-cast-color-hues";
+// The out-of-the-box tuning: green accent on cool blue-grey text, lines and grounds.
+const DEFAULT_HUES: Readonly<Partial<Record<HueGroup, number>>> = { accent: 140, text: 255, lines: 266, background: 254 };
 const hues = loadHues();
 const baseHues: Partial<Record<HueGroup, number>> = {};
 // While the artwork sets --player-accent, the tuning leaves it alone.
@@ -32,6 +34,7 @@ export function setHue(group: HueGroup, hue: number): void {
 
 export function resetHues(): void {
   for (const group of Object.keys(GROUPS) as HueGroup[]) delete hues[group];
+  Object.assign(hues, DEFAULT_HUES);
   saveHues();
   applyColorTuning();
 }
@@ -75,7 +78,9 @@ function readHue(name: string): number {
 
 function loadHues(): Partial<Record<HueGroup, number>> {
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === null) return { ...DEFAULT_HUES };
+    const stored = JSON.parse(saved) as Record<string, unknown>;
     const result: Partial<Record<HueGroup, number>> = {};
     for (const group of Object.keys(GROUPS) as HueGroup[]) {
       const value = stored[group];
@@ -83,7 +88,7 @@ function loadHues(): Partial<Record<HueGroup, number>> {
     }
     return result;
   } catch {
-    return {};
+    return { ...DEFAULT_HUES };
   }
 }
 
