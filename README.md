@@ -7,6 +7,47 @@ Flac Cast is a desktop music player for local and network-hosted audio libraries
 
 The application does not upload music to a cloud service. Local playback uses a loopback HTTP endpoint, while Cast receivers read an ephemeral LAN URL served directly by the PC.
 
+> **Unofficial fork.** This is a personal build based on [Flac Cast](https://github.com/vicemora97/flac-cast) and is not endorsed by the Flac Cast project. The careful Cast pipeline, library indexing and playback engine all come from the original. This fork mostly adds a new coat of paint and a few conveniences on top of that groundwork.
+
+![Flac Cast in the Graphite theme, playing a track in the Tracks view](docs/images/flac-cast-graphite.png)
+
+## What's new in this fork
+
+### Look and layout
+
+- **Graphite is the default theme.** It is a compact, dark look inspired by classic Mac music players, with a green accent on blue-grey text, lines and backgrounds. The original Lime theme is still one click away in Settings.
+- **Hue sliders** for the accent, text, lines and background. They rotate the theme's own colours, so contrast stays intact. A title-contrast slider and **Reset colors** sit next to them.
+- **Font picker and UI zoom** (auto or 80–150 %, also with Cmd +/−/0).
+- **Library tabs live in the header**, and the layout stays usable in small and narrow windows.
+- **Track titles colour** the artist, the mix or version and the numbers separately, so long DJ-style titles stay readable.
+
+### Playback
+
+- **A Tron-style visualizer tab** with segmented spectrum bars, a waveform line and a perspective grid that speeds up with the bass. Each band follows its own recent level, so a loud bassline bounces instead of sitting at the top.
+- **A waveform seek bar** in the player.
+- **One-click play:** hover a track and a play button appears over its artwork.
+- **Add to queue** directly from each row.
+- **A volume cap** for both local playback and Cast, shown as a line on each volume meter. Dragging, the +/− buttons, the scroll wheel and the receiver itself all stop at it. Click the speaker icon to mute. A bubble shows the level and the cap while you hover or drag.
+- The status bar shows the **previous and next track**. Any track can show a **QR code** for a web search, so you can look it up on your phone.
+
+![The visualizer tab](docs/images/flac-cast-visualizer.png)
+
+### Casting
+
+- **The visualizer follows Cast playback too.** It analyses a silent local copy of the track the receiver is playing, kept in sync with the receiver's position.
+- **AIFF on receivers that cannot decode it** now falls back to WAV instead of skipping to another track. The fork remembers per receiver which AIFF formats play as they are.
+
+### macOS
+
+- **A menu bar player** with artwork, a seekable timeline and transport controls, plus a proper template tray icon. Right-click the icon for the old menu.
+- The Dock icon always opens the main window, and the menu bar player opens only from the menu bar.
+
+### Library
+
+- **A Folders view** with collapsible groups that keeps the chosen sort.
+- **Single audio files** can be library entries. Songs or folders dropped from Finder join the library and the play queue.
+- Library history works with Cmd+[ / Cmd+], Alt+arrows and the mouse side buttons.
+
 ## Highlights
 
 - Multiple local, mapped-drive, UNC, and NAS library folders.
