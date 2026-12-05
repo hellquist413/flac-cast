@@ -1524,10 +1524,20 @@ function renderSearchMatches(matches: Track[], total: number): void {
     : formatResultCount(total);
 }
 
+/** Drops repeats, as when a list held two copies that now resolve to one track. */
+function uniqueTracks(tracks: Track[]): Track[] {
+  const seen = new Set<string>();
+  return tracks.filter((track) => !seen.has(track.id) && Boolean(seen.add(track.id)));
+}
+
 function updateLibraryState(result: LibraryResult): void {
   libraryTracks = result.tracks;
   libraryTrackById.clear();
   result.tracks.forEach((track) => libraryTrackById.set(track.id, track));
+  // Saved ids of hidden identical copies resolve to the copy that is shown.
+  for (const track of result.tracks) {
+    for (const alias of track.aliasIds ?? []) if (!libraryTrackById.has(alias)) libraryTrackById.set(alias, track);
+  }
   syncSearchIndex(result.tracks);
   libraryFolders = result.folders;
   folderLabel.textContent = result.folders.length === 0
@@ -1850,8 +1860,7 @@ function showPlaylistDetail(playlistId: string): void {
   setActiveTab("playlists");
   trackList.className = "playlist-detail";
   trackList.replaceChildren();
-  const tracksById = new Map(libraryTracks.map((track) => [track.id, track]));
-  const playlistTracks = playlist.trackIds.flatMap((id) => tracksById.get(id) ?? []);
+  const playlistTracks = uniqueTracks(playlist.trackIds.flatMap((id) => libraryTrackById.get(id) ?? []));
 
   const backButton = createTextElement("button", "back-button", t("allPlaylists")) as HTMLButtonElement;
   backButton.addEventListener("click", () => navigateLibrary({ kind: "view", view: "playlists" }));
@@ -4090,8 +4099,7 @@ function restorePlaybackSession(): void {
   } catch { return; }
   if (session.version !== 1) return;
   Object.assign(viewScrollPositions, session.scroll ?? {});
-  const byId = new Map(libraryTracks.map((track) => [track.id, track]));
-  const materialize = (ids: string[]) => ids.flatMap((id) => byId.get(id) ?? []);
+  const materialize = (ids: string[]) => uniqueTracks(ids.flatMap((id) => libraryTrackById.get(id) ?? []));
   playbackContext = materialize(session.contextIds ?? []);
   playbackQueue = materialize(session.scheduledIds ?? []);
   manualQueue = materialize(session.manualIds ?? []);
@@ -4102,7 +4110,7 @@ function restorePlaybackSession(): void {
     ? "context"
     : session.repeat === "track" ? "track" : "off";
   renderShuffleAndRepeatLabels();
-  const track = session.selectedTrackId ? byId.get(session.selectedTrackId) : undefined;
+  const track = session.selectedTrackId ? libraryTrackById.get(session.selectedTrackId) : undefined;
   if (track) {
     selectedTrack = track;
     prepareLyricsForTrack(track);
@@ -4527,7 +4535,7 @@ function syncCastShadow(): void {
 }
 
 function castShadowTrack(trackId: string): Track | undefined {
-  return selectedTrack?.id === trackId ? selectedTrack : libraryTracks.find((candidate) => candidate.id === trackId);
+  return selectedTrack?.id === trackId ? selectedTrack : libraryTrackById.get(trackId);
 }
 
 function pauseCastShadow(): void {

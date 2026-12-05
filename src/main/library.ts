@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promi
 import type { Stats } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { nativeImage } from "electron";
+import { mergeIdenticalCopies } from "./library-copies.js";
 import { parseFile } from "music-metadata";
 import type { Track } from "../shared/contracts.js";
 import type { MediaServer } from "./media-server.js";
@@ -64,7 +65,7 @@ export class LibraryManager {
     const records = (await this.readCache()).libraries
       .filter((library) => requested.has(normalizeFolderKey(library.folder)))
       .flatMap((library) => library.tracks.map((track) => ({ ...track, libraryFolder: library.folder })));
-    return this.materialize(sortAndDedupe(records));
+    return this.materialize(mergeIdenticalCopies(sortAndDedupe(records)).sort(compareCachedTracks));
   }
 
   async refresh(folder: string): Promise<LibraryRefresh> {
@@ -164,7 +165,7 @@ export class LibraryManager {
     return { fileName, format };
   }
 
-  private async materialize(records: Array<CachedTrack & { libraryFolder: string }>): Promise<Track[]> {
+  private async materialize(records: Array<CachedTrack & { libraryFolder: string; aliasIds?: string[] }>): Promise<Track[]> {
     const artworkEndpoints = new Map<string, Promise<ArtworkEndpoint | undefined>>();
     return Promise.all(records.map(async (record) => {
       const media = this.mediaServer.register(record.filePath);
@@ -177,7 +178,7 @@ export class LibraryManager {
         bitrate: record.bitrate, fileExtension: record.fileExtension ?? extname(record.filePath).toLowerCase(),
         contentType: record.contentType ?? contentTypeForExtension(extname(record.filePath)),
         trackNumber: record.trackNumber, discNumber: record.discNumber,
-        addedAtMs: record.addedAtMs, libraryFolder: record.libraryFolder,
+        addedAtMs: record.addedAtMs, libraryFolder: record.libraryFolder, aliasIds: record.aliasIds,
         artworkUrl: artwork?.localUrl, castArtworkUrl: artwork?.castUrl,
         localUrl: media.localUrl, castUrl: media.castUrl
       } satisfies Track;

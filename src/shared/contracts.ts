@@ -15,6 +15,8 @@ export type Track = {
   addedAtMs?: number;
   /** The library entry (folder or single file) the track was found in. */
   libraryFolder?: string;
+  /** Ids of identical copies elsewhere in the library that this track stands in for. */
+  aliasIds?: string[];
   artworkUrl?: string;
   castArtworkUrl?: string;
   localUrl: string;
