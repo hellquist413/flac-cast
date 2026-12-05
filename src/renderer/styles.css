@@ -126,6 +126,16 @@ header .settings-toggle .control-icon { width: 18px; height: 18px; }
 .language-control select { border: 0; border-radius: var(--r-pill, 999px); padding: 5px 8px; color: var(--text); background: var(--surface-3); font: inherit; cursor: pointer; outline: none; }
 .language-control select:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 main { --main-pad-x: 44px; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; padding: 22px var(--main-pad-x) 0; }
+/* The visualizer replaces the toolbar and list while it is shown. */
+main.showing-visualizer > :is(.library-toolbar, .library-scroll) { display: none; }
+.visualizer-view { position: relative; flex: 1 1 auto; min-height: 0; margin: 0 calc(-1 * var(--main-pad-x)); overflow: hidden; background: var(--bg); }
+.visualizer-view[hidden] { display: none; }
+.visualizer-view canvas { display: block; width: 100%; height: 100%; }
+/* Faint CRT scanlines. */
+.visualizer-view::after { position: absolute; inset: 0; background: repeating-linear-gradient(180deg, rgba(0, 0, 0, .1) 0 1px, transparent 1px 3px); content: ""; pointer-events: none; }
+.visualizer-hint { position: absolute; z-index: 1; top: 16px; left: 0; right: 0; margin: 0; color: var(--muted); font-size: 12px; letter-spacing: .12em; text-align: center; text-transform: uppercase; }
+.visualizer-hint[hidden] { display: none; }
+.visualizer-button.active { color: var(--on-accent); border-color: var(--player-accent); background: var(--player-accent); }
 .library-scroll { flex: 1 1 auto; min-height: 0; margin: 0 calc(-1 * var(--main-pad-x)); padding: 0 var(--main-pad-x) 16px; overflow-y: auto; overscroll-behavior: contain; }
 .library-toolbar { position: relative; z-index: 18; flex: none; display: flex; align-items: center; gap: 10px; margin: -10px -10px 8px; padding: 10px; border-radius: 0 0 var(--r-card, 16px) var(--r-card, 16px); background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: 0 12px 28px rgba(0, 0, 0, .16); backdrop-filter: blur(18px); transition: transform .22s cubic-bezier(.2, .8, .2, 1), opacity .18s ease; }
 .library-toolbar.scroll-hidden { opacity: 0; transform: translateY(calc(-100% - 8px)); pointer-events: none; }
@@ -858,7 +868,7 @@ html[data-theme="graphite"] .now-playlist-button { width: 26px; height: 26px; }
 html[data-theme="graphite"] .transport-controls { grid-template-columns: 28px minmax(0, 1fr) 28px 28px 28px; gap: 2px; }
 html[data-theme="graphite"] .queue-button { width: 28px; height: 28px; color: var(--muted); }
 html[data-theme="graphite"] .queue-button .control-icon { width: 17px; height: 17px; }
-html[data-theme="graphite"] :is(.queue-button.active, .queue-panel-button.active, .lyrics-button.active, .cast.connected) { color: var(--accent); border-color: transparent; background: transparent; font-weight: 600; }
+html[data-theme="graphite"] :is(.queue-button.active, .queue-panel-button.active, .lyrics-button.active, .visualizer-button.active, .cast.connected) { color: var(--accent); border-color: transparent; background: transparent; font-weight: 600; }
 html[data-theme="graphite"] .repeat-mode { background: var(--bg); }
 html[data-theme="graphite"] .transport-player, html[data-theme="graphite"] .transport-player[data-color-mode] { grid-template-columns: 28px auto minmax(60px, 1fr) 18px minmax(96px, 150px); gap: 8px; min-height: 28px; padding: 0 4px 0 0; border-color: transparent; background: transparent; }
 html[data-theme="graphite"] .transport-toggle { width: 28px; height: 28px; color: var(--player-accent); background: transparent; box-shadow: none; }

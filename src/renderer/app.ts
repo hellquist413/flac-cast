@@ -8,6 +8,7 @@ import type { SearchTrackRecord, SearchWorkerRequest, SearchWorkerResponse } fro
 import { toDataURL as qrDataUrl } from "qrcode";
 import { PlayerColors } from "./player-colors.js";
 import { Waveform } from "./waveform.js";
+import { TronVisualizer, type VisualizerColors } from "./visualizer.js";
 import { applyColorTuning, hueFor, resetHues, setHue, setPlayerAccentFromArtwork, type HueGroup } from "./color-tuning.js";
 import { splitTitle } from "./title-parts.js";
 
@@ -47,6 +48,8 @@ const resetColorsButton = document.querySelector<HTMLButtonElement>("#reset-colo
 const titleContrastInput = document.querySelector<HTMLInputElement>("#title-contrast")!;
 const TITLE_CONTRAST_KEY = "flac-cast-title-contrast";
 const DEFAULT_TITLE_CONTRAST = 60;
+// Seconds the visualizer's silent copy may drift from the receiver before it seeks.
+const CAST_SHADOW_MAX_DRIFT = 0.3;
 const themeSelect = document.querySelector<HTMLSelectElement>("#theme")!;
 const settingsToggle = document.querySelector<HTMLButtonElement>("#settings-toggle")!;
 const fontSelect = document.querySelector<HTMLSelectElement>("#app-font")!;
@@ -169,6 +172,18 @@ const queueItems = document.querySelector<HTMLElement>("#queue-items")!;
 const queueClear = document.querySelector<HTMLButtonElement>("#queue-clear")!;
 const queueCount = document.querySelector<HTMLElement>("#queue-count")!;
 const lyricsButton = document.querySelector<HTMLButtonElement>("#lyrics-button")!;
+const mainElement = document.querySelector<HTMLElement>("main")!;
+const visualizerButton = document.querySelector<HTMLButtonElement>("#visualizer-button")!;
+const visualizerView = document.querySelector<HTMLElement>("#visualizer-view")!;
+const visualizerHint = document.querySelector<HTMLElement>("#visualizer-hint")!;
+const visualizer = new TronVisualizer(document.querySelector<HTMLCanvasElement>("#visualizer-canvas")!, () => {
+  if (currentCastState.connected) {
+    syncCastShadow();
+    return { analyser: castShadow?.analyser, playing: Boolean(castShadow && !castShadow.player.paused) };
+  }
+  pauseCastShadow();
+  return { analyser: localAnalyser, playing: !player.paused && !player.ended };
+});
 const lyricsPanel = document.querySelector<HTMLElement>("#lyrics-panel")!;
 const lyricsClose = document.querySelector<HTMLButtonElement>("#lyrics-close")!;
 const lyricsTitle = document.querySelector<HTMLElement>("#lyrics-title")!;
@@ -195,6 +210,13 @@ const collapsedFolders = new Set<string>(readStoredStringArray("flac-cast-collap
 let adjacentStatusTracks: { previous?: Track; next?: Track } = {};
 let selectedRowTrackId: string | undefined;
 let waveformEnabled = localStorage.getItem("flac-cast-waveform") !== "off";
+let localAudioContext: AudioContext | undefined;
+let localAnalyser: AnalyserNode | undefined;
+// While casting, a silent local copy of the cast track feeds the visualizer.
+type CastShadow = { player: HTMLAudioElement; analyser?: AnalyserNode; failedTrackId?: string };
+let castShadow: CastShadow | undefined;
+let castClockState: CastState | undefined;
+let castClockAt = 0;
 let waveformTrackId: string | undefined;
 let waveformLoaded = false;
 let waveformRequest = 0;
@@ -702,6 +724,16 @@ queuePanelButton.addEventListener("click", () => {
 queueClose.addEventListener("click", () => setQueuePanelOpen(false));
 queueClear.addEventListener("click", clearUpcomingQueue);
 lyricsButton.addEventListener("click", () => void handleLyricsButton());
+visualizerButton.addEventListener("click", () => setVisualizerOpen(visualizerView.hidden));
+player.addEventListener("playing", () => {
+  if (!visualizerView.hidden) attachLocalAnalyser();
+  renderVisualizerHint();
+});
+player.addEventListener("pause", renderVisualizerHint);
+// Theme and hue changes land on the root element; the visualizer repaints in them.
+new MutationObserver(() => {
+  if (!visualizerView.hidden) visualizer.setColors(readVisualizerColors());
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-theme", "class"] });
 
 async function handleLyricsButton(): Promise<void> {
   if (lyricsButton.disabled || !selectedTrack) return;
@@ -1352,6 +1384,7 @@ function navigateLibraryHistory(direction: "back" | "forward"): void {
 
 function renderLibraryLocation(location: LibraryLocation, scrollY: number): void {
   hideContextMenu();
+  setVisualizerOpen(false);
   if (location.kind === "search") {
     searchQuery = location.query;
     librarySearch.value = location.query;
@@ -3251,6 +3284,7 @@ async function connectCast(device: CastDevice, button: HTMLButtonElement): Promi
 
 function renderCastState(): void {
   const connected = currentCastState.connected;
+  if (!visualizerView.hidden) renderVisualizerHint();
   renderTrackPlaybackState();
   renderPlaybackQuality();
   castControls.hidden = !connected;
@@ -4298,6 +4332,187 @@ function stepZoom(direction: -1 | 0 | 1): void {
 }
 
 /** How far title asides, separators and numbers move away from the title colour (0-100). */
+/** Resolves CSS colour values by painting them, so relative and OKLCH colours come back as plain #rrggbb. */
+function resolveCssColors<K extends string>(sources: Record<K, string>): Record<K, string> {
+  const probe = document.createElement("span");
+  probe.hidden = true;
+  document.body.append(probe);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const colors = {} as Record<K, string>;
+  for (const [key, source] of Object.entries(sources) as Array<[K, string]>) {
+    probe.style.color = source;
+    if (!context) {
+      colors[key] = "#808080";
+      continue;
+    }
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = "#000";
+    context.fillStyle = getComputedStyle(probe).color;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+    colors[key] = `#${[red, green, blue].map((channel) => channel!.toString(16).padStart(2, "0")).join("")}`;
+  }
+  probe.remove();
+  return colors;
+}
+
+function readVisualizerColors(): VisualizerColors {
+  return resolveCssColors({
+    bg: "var(--bg)",
+    text: "var(--text)",
+    accent: "var(--accent)",
+    accent2: "var(--accent-2, #8ccf9c)",
+    accent3: "var(--accent-3, #a79be6)"
+  });
+}
+
+function setVisualizerOpen(open: boolean): void {
+  if (open === !visualizerView.hidden) return;
+  visualizerView.hidden = !open;
+  mainElement.classList.toggle("showing-visualizer", open);
+  visualizerButton.classList.toggle("active", open);
+  visualizerButton.setAttribute("aria-pressed", String(open));
+  const label = t(open ? "hideVisualizer" : "showVisualizer");
+  visualizerButton.title = label;
+  visualizerButton.setAttribute("aria-label", label);
+  if (!open) {
+    visualizer.stop();
+    pauseCastShadow();
+    return;
+  }
+  visualizer.setColors(readVisualizerColors());
+  renderVisualizerHint();
+  if (!player.paused) attachLocalAnalyser();
+  visualizer.start();
+}
+
+function renderVisualizerHint(): void {
+  const castTrackId = currentCastState.currentTrackId ?? selectedTrack?.id;
+  const hint = currentCastState.connected
+    ? castTrackId && castShadow?.failedTrackId === castTrackId ? t("visualizerCasting") : ""
+    : selectedTrack ? "" : t("visualizerIdle");
+  visualizerHint.textContent = hint;
+  visualizerHint.hidden = !hint;
+}
+
+function visualizerAudioContext(): AudioContext | undefined {
+  if (localAudioContext) return localAudioContext;
+  try {
+    const context = new AudioContext({ latencyHint: "playback" });
+    context.addEventListener("statechange", () => {
+      if (context.state === "suspended" && (!player.paused || castShadow?.player.paused === false)) void context.resume();
+    });
+    localAudioContext = context;
+    return context;
+  } catch (error) {
+    console.warn("Visualizer audio context unavailable", error);
+    return undefined;
+  }
+}
+
+/** Runs once the context plays: a source node on a suspended context would silence its element. */
+function whenAudioRunning(context: AudioContext, connect: () => void): void {
+  if (context.state === "running") connect();
+  else void context.resume().then(connect, () => undefined);
+}
+
+function createVisualizerAnalyser(context: AudioContext): AnalyserNode {
+  const analyser = context.createAnalyser();
+  // 21.5 Hz bins at 44.1 kHz, so the lowest bars read different bins.
+  analyser.fftSize = 2048;
+  // Wider than the default -100..-30 dB, so loud bass stays below full scale.
+  analyser.minDecibels = -95;
+  analyser.maxDecibels = -12;
+  // Light smoothing: the visualizer does its own fall-off.
+  analyser.smoothingTimeConstant = 0.45;
+  return analyser;
+}
+
+/** Routes local playback through Web Audio once, the first time the visualizer is shown while a track plays. */
+function attachLocalAnalyser(): void {
+  if (localAnalyser || player.crossOrigin !== "anonymous") return;
+  const context = visualizerAudioContext();
+  if (!context) return;
+  whenAudioRunning(context, () => {
+    if (localAnalyser) return;
+    const source = context.createMediaElementSource(player);
+    const analyser = createVisualizerAnalyser(context);
+    try {
+      source.connect(analyser);
+      analyser.connect(context.destination);
+      localAnalyser = analyser;
+    } catch (error) {
+      source.connect(context.destination);
+      console.warn("Visualizer analysis unavailable", error);
+    }
+  });
+}
+
+function ensureCastShadow(): CastShadow | undefined {
+  if (castShadow) return castShadow;
+  const context = visualizerAudioContext();
+  if (!context) return undefined;
+  const audio = new Audio();
+  audio.crossOrigin = "anonymous";
+  audio.preload = "auto";
+  const shadow: CastShadow = { player: audio };
+  castShadow = shadow;
+  audio.addEventListener("error", () => {
+    shadow.failedTrackId = audio.dataset.trackId;
+    renderVisualizerHint();
+  });
+  whenAudioRunning(context, () => {
+    const source = context.createMediaElementSource(audio);
+    const analyser = createVisualizerAnalyser(context);
+    // The copy is analysed but never heard: the receiver plays the music.
+    const silence = context.createGain();
+    silence.gain.value = 0;
+    source.connect(analyser);
+    analyser.connect(silence);
+    silence.connect(context.destination);
+    shadow.analyser = analyser;
+  });
+  return shadow;
+}
+
+/** Keeps the silent copy on the cast track and within a few frames of the receiver's position. */
+function syncCastShadow(): void {
+  const state = currentCastState;
+  if (state !== castClockState) {
+    castClockState = state;
+    castClockAt = performance.now();
+  }
+  const shadow = ensureCastShadow();
+  if (!shadow) return;
+  const audio = shadow.player;
+  const trackId = state.currentTrackId ?? selectedTrack?.id;
+  if (!trackId || trackId === shadow.failedTrackId || state.playerState !== "PLAYING" || !shadow.analyser) {
+    if (!audio.paused) audio.pause();
+    return;
+  }
+  if (audio.dataset.trackId !== trackId) {
+    const track = selectedTrack?.id === trackId ? selectedTrack : libraryTracks.find((candidate) => candidate.id === trackId);
+    if (!track) {
+      shadow.failedTrackId = trackId;
+      return;
+    }
+    audio.dataset.trackId = trackId;
+    audio.src = track.localUrl;
+  }
+  const target = (state.currentTime ?? 0) + (performance.now() - castClockAt) / 1000;
+  if (audio.readyState >= HTMLMediaElement.HAVE_METADATA && !audio.seeking
+    && Math.abs(audio.currentTime - target) > CAST_SHADOW_MAX_DRIFT) {
+    audio.currentTime = Math.max(0, Math.min(target, audio.duration || target));
+  }
+  if (audio.paused) void audio.play().catch(() => undefined);
+}
+
+function pauseCastShadow(): void {
+  if (castShadow && !castShadow.player.paused) castShadow.player.pause();
+}
+
 function applyTitleContrast(value: number, persist = false): void {
   const contrast = Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : DEFAULT_TITLE_CONTRAST;
   titleContrastInput.value = String(contrast);
