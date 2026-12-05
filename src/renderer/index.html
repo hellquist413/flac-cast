@@ -17,6 +17,7 @@
       <symbol id="icon-shuffle" viewBox="0 0 24 24"><path d="m18 4 3 3-3 3M3 7h3.5c4.5 0 6.5 10 11 10H21M18 14l3 3-3 3M3 17h3.5c1.7 0 3-1.4 4.2-3" /></symbol>
       <symbol id="icon-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" /></symbol>
       <symbol id="icon-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4ZM15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" /></symbol>
+      <symbol id="icon-volume-muted" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4ZM16 9.5l5 5M21 9.5l-5 5" /></symbol>
       <symbol id="icon-cast" viewBox="0 0 24 24"><path d="M4 18a2 2 0 0 1 2 2M4 14a6 6 0 0 1 6 6M4 10a10 10 0 0 1 10 10M5 5h14a2 2 0 0 1 2 2v10" /></symbol>
       <symbol id="icon-music" viewBox="0 0 24 24"><path d="M9 18V5l10-2v13M9 9l10-2" /><circle cx="6" cy="18" r="3" /><circle cx="16" cy="16" r="3" /></symbol>
       <symbol id="icon-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></symbol>
@@ -58,56 +59,6 @@
           <button id="playlists-tab" class="view-tab" data-i18n="playlists">Playlists</button>
           <button id="about-tab" class="view-tab" data-i18n="about" hidden>About</button>
         </nav>
-        <div id="track-controls" class="track-controls">
-          <label id="track-sort-control" class="sort-control">
-            <span data-i18n="sort">Sort</span>
-            <select id="track-sort" data-i18n-aria="sortTracks" aria-label="Sort tracks">
-              <option value="artist" data-i18n="sortArtist">Artist</option>
-              <option value="title" data-i18n="sortTitle">Track</option>
-              <option value="album" data-i18n="sortAlbum">Album</option>
-              <option value="quality" data-i18n="sortQuality">Quality</option>
-              <option value="added" data-i18n="sortRecentlyAdded">Recently added</option>
-            </select>
-          </label>
-          <label id="track-grouping-control" class="sort-control" hidden>
-            <span data-i18n="view">View</span>
-            <select id="track-grouping" data-i18n-aria="trackGrouping" aria-label="Track view">
-              <option value="list" data-i18n="listView">List</option>
-              <option value="folders" data-i18n="foldersView">Folders</option>
-            </select>
-          </label>
-          <label id="track-order-control" class="sort-control order-control">
-            <span data-i18n="order">Order</span>
-            <select id="track-order" data-i18n-aria="sortOrder" aria-label="Sort order">
-              <option value="asc">A–Z</option>
-              <option value="desc">Z–A</option>
-            </select>
-          </label>
-        </div>
-        <div id="collection-view-controls" class="collection-view-controls" hidden>
-          <label class="sort-control order-control">
-            <span data-i18n="order">Order</span>
-            <select id="collection-order" data-i18n-aria="sortOrder" aria-label="Sort order">
-              <option value="asc">A–Z</option>
-              <option value="desc">Z–A</option>
-            </select>
-          </label>
-          <label class="sort-control">
-            <span data-i18n="view">View</span>
-            <select id="collection-view" data-i18n-aria="collectionView" aria-label="Collection view">
-              <option value="grid" data-i18n="gridView">Grid</option>
-              <option value="list" data-i18n="listView">List</option>
-            </select>
-          </label>
-          <label id="collection-size-control" class="sort-control">
-            <span data-i18n="size">Size</span>
-            <select id="collection-size" data-i18n-aria="collectionSize" aria-label="Collection size">
-              <option value="large" data-i18n="sizeLarge">Large</option>
-              <option value="medium" data-i18n="sizeMedium">Medium</option>
-              <option value="small" data-i18n="sizeSmall">Small</option>
-            </select>
-          </label>
-        </div>
       </div>
       <div class="header-actions">
         <button id="choose-folder" class="library-button" type="button" data-i18n-aria="libraries" aria-label="Libraries" data-i18n-title="libraries" title="Libraries"><svg class="control-icon" aria-hidden="true"><use href="#icon-folder-plus" /></svg></button>
@@ -135,7 +86,9 @@
         <div class="color-tuning">
           <label class="hue-control"><span data-i18n="accentHue">Accent color</span><input type="range" min="0" max="360" step="1" data-hue-group="accent" data-i18n-aria="accentHue" aria-label="Accent color" /></label>
           <label class="hue-control"><span data-i18n="textHue">Text color</span><input type="range" min="0" max="360" step="1" data-hue-group="text" data-i18n-aria="textHue" aria-label="Text color" /></label>
+          <label class="hue-control"><span data-i18n="backgroundHue">Background</span><input type="range" min="0" max="360" step="1" data-hue-group="background" data-i18n-aria="backgroundHue" aria-label="Background" /></label>
           <label class="hue-control"><span data-i18n="lineHue">Borders</span><input type="range" min="0" max="360" step="1" data-hue-group="lines" data-i18n-aria="lineHue" aria-label="Borders" /></label>
+          <label class="hue-control contrast-control"><span data-i18n="titleContrast">Title contrast</span><input id="title-contrast" type="range" min="0" max="100" step="1" value="60" data-i18n-aria="titleContrast" aria-label="Title contrast" /></label>
           <button id="reset-colors" type="button" class="color-settings-button reset-colors" data-i18n="resetColors">Reset colors</button>
         </div>
         <label class="language-control" data-i18n-title="font" title="Font">
@@ -187,6 +140,56 @@
           </span>
           <kbd>Ctrl F</kbd>
         </label>
+        <div id="track-controls" class="track-controls">
+          <label id="track-sort-control" class="sort-control">
+            <span data-i18n="sort">Sort</span>
+            <select id="track-sort" data-i18n-aria="sortTracks" aria-label="Sort tracks">
+              <option value="artist" data-i18n="sortArtist">Artist</option>
+              <option value="title" data-i18n="sortTitle">Track</option>
+              <option value="album" data-i18n="sortAlbum">Album</option>
+              <option value="quality" data-i18n="sortQuality">Quality</option>
+              <option value="added" data-i18n="sortRecentlyAdded">Recently added</option>
+            </select>
+          </label>
+          <label id="track-grouping-control" class="sort-control" hidden>
+            <span data-i18n="view">View</span>
+            <select id="track-grouping" data-i18n-aria="trackGrouping" aria-label="Track view">
+              <option value="list" data-i18n="listView">List</option>
+              <option value="folders" data-i18n="foldersView">Folders</option>
+            </select>
+          </label>
+          <label id="track-order-control" class="sort-control order-control">
+            <span data-i18n="order">Order</span>
+            <select id="track-order" data-i18n-aria="sortOrder" aria-label="Sort order">
+              <option value="asc">A–Z</option>
+              <option value="desc">Z–A</option>
+            </select>
+          </label>
+        </div>
+        <div id="collection-view-controls" class="collection-view-controls" hidden>
+          <label class="sort-control order-control">
+            <span data-i18n="order">Order</span>
+            <select id="collection-order" data-i18n-aria="sortOrder" aria-label="Sort order">
+              <option value="asc">A–Z</option>
+              <option value="desc">Z–A</option>
+            </select>
+          </label>
+          <label class="sort-control">
+            <span data-i18n="view">View</span>
+            <select id="collection-view" data-i18n-aria="collectionView" aria-label="Collection view">
+              <option value="grid" data-i18n="gridView">Grid</option>
+              <option value="list" data-i18n="listView">List</option>
+            </select>
+          </label>
+          <label id="collection-size-control" class="sort-control">
+            <span data-i18n="size">Size</span>
+            <select id="collection-size" data-i18n-aria="collectionSize" aria-label="Collection size">
+              <option value="large" data-i18n="sizeLarge">Large</option>
+              <option value="medium" data-i18n="sizeMedium">Medium</option>
+              <option value="small" data-i18n="sizeSmall">Small</option>
+            </select>
+          </label>
+        </div>
       </section>
       <div id="library-scroll" class="library-scroll">
         <section id="tracks" class="tracks">
@@ -327,15 +330,15 @@
             <button id="local-toggle" class="transport-toggle" data-i18n-aria="togglePlayback" aria-label="Play or pause" disabled><svg class="control-icon" aria-hidden="true"><use href="#icon-play" /></svg></button>
             <span id="local-time" class="transport-time">0:00 / 0:00</span>
             <div class="waveform"><canvas class="waveform-canvas" aria-hidden="true"></canvas><input id="local-progress" class="timeline" type="range" min="0" max="1" value="0" step="0.1" data-i18n-aria="playbackPosition" aria-label="Playback position" disabled /></div>
-            <span class="transport-volume-icon" aria-hidden="true"><svg class="control-icon"><use href="#icon-volume" /></svg></span>
-            <div class="volume-group"><button class="volume-nudge" type="button" data-volume-step="-1" data-i18n-aria="volumeDown" aria-label="Volume down" data-i18n-title="volumeDown" title="Volume down">−</button><input id="local-volume" class="volume-slider" type="range" min="0" max="1" value="1" step="0.01" data-i18n-aria="localVolume" aria-label="Local volume" /><button class="volume-nudge" type="button" data-volume-step="1" data-i18n-aria="volumeUp" aria-label="Volume up" data-i18n-title="volumeUp" title="Volume up">+</button></div>
+            <button id="local-mute" class="transport-volume-icon" type="button" aria-pressed="false" aria-label="Mute" title="Mute"><svg class="control-icon" aria-hidden="true"><use href="#icon-volume" /></svg></button>
+            <div class="volume-group"><button class="volume-nudge" type="button" data-volume-step="-1" data-i18n-aria="volumeDown" aria-label="Volume down" data-i18n-title="volumeDown" title="Volume down">−</button><span class="volume-track"><input id="local-volume" class="volume-slider" type="range" min="0" max="1" value="1" step="0.01" data-i18n-aria="localVolume" aria-label="Local volume" /><input id="local-volume-cap" class="volume-cap" type="range" min="0.05" max="1" value="1" step="0.01" data-i18n-aria="maxVolumeLabel" aria-label="Max volume" /></span><button class="volume-nudge" type="button" data-volume-step="1" data-i18n-aria="volumeUp" aria-label="Volume up" data-i18n-title="volumeUp" title="Volume up">+</button></div>
           </div>
           <div id="remote-player" class="transport-player" hidden>
             <button id="remote-toggle" class="transport-toggle" data-i18n-aria="togglePlayback" aria-label="Play or pause"><svg class="control-icon" aria-hidden="true"><use href="#icon-play" /></svg></button>
             <span id="remote-time" class="transport-time">0:00 / 0:00</span>
             <div class="waveform"><canvas class="waveform-canvas" aria-hidden="true"></canvas><input id="remote-progress" class="timeline" type="range" min="0" max="1" value="0" step="0.1" data-i18n-aria="playbackPosition" aria-label="Playback position" /></div>
-            <span class="transport-volume-icon" aria-hidden="true"><svg class="control-icon"><use href="#icon-volume" /></svg></span>
-            <div class="volume-group"><button class="volume-nudge" type="button" data-volume-step="-1" data-i18n-aria="volumeDown" aria-label="Volume down" data-i18n-title="volumeDown" title="Volume down">−</button><input id="remote-volume" class="volume-slider" type="range" min="0" max="1" value="0.5" step="0.01" data-i18n-aria="castVolume" aria-label="Chromecast volume" /><button class="volume-nudge" type="button" data-volume-step="1" data-i18n-aria="volumeUp" aria-label="Volume up" data-i18n-title="volumeUp" title="Volume up">+</button></div>
+            <button id="remote-mute" class="transport-volume-icon" type="button" aria-pressed="false" aria-label="Mute" title="Mute"><svg class="control-icon" aria-hidden="true"><use href="#icon-volume" /></svg></button>
+            <div class="volume-group"><button class="volume-nudge" type="button" data-volume-step="-1" data-i18n-aria="volumeDown" aria-label="Volume down" data-i18n-title="volumeDown" title="Volume down">−</button><span class="volume-track"><input id="remote-volume" class="volume-slider" type="range" min="0" max="1" value="0.5" step="0.01" data-i18n-aria="castVolume" aria-label="Chromecast volume" /><input id="remote-volume-cap" class="volume-cap" type="range" min="0.05" max="1" value="1" step="0.01" data-i18n-aria="maxVolumeLabel" aria-label="Max volume" /></span><button class="volume-nudge" type="button" data-volume-step="1" data-i18n-aria="volumeUp" aria-label="Volume up" data-i18n-title="volumeUp" title="Volume up">+</button></div>
           </div>
         </div>
         <button id="next-track" class="queue-button" data-i18n-aria="nextTrack" data-i18n-title="next" aria-label="Next track" title="Next"><svg class="control-icon" aria-hidden="true"><use href="#icon-skip-forward" /></svg></button>

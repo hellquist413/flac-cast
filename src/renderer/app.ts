@@ -44,6 +44,9 @@ const displayModeSelect = document.querySelector<HTMLSelectElement>("#display-mo
 const uiZoomSelect = document.querySelector<HTMLSelectElement>("#ui-zoom")!;
 const hueInputs = Array.from(document.querySelectorAll<HTMLInputElement>("input[data-hue-group]"));
 const resetColorsButton = document.querySelector<HTMLButtonElement>("#reset-colors")!;
+const titleContrastInput = document.querySelector<HTMLInputElement>("#title-contrast")!;
+const TITLE_CONTRAST_KEY = "flac-cast-title-contrast";
+const DEFAULT_TITLE_CONTRAST = 60;
 const themeSelect = document.querySelector<HTMLSelectElement>("#theme")!;
 const settingsToggle = document.querySelector<HTMLButtonElement>("#settings-toggle")!;
 const fontSelect = document.querySelector<HTMLSelectElement>("#app-font")!;
@@ -119,6 +122,16 @@ const remoteToggle = document.querySelector<HTMLButtonElement>("#remote-toggle")
 const remoteTime = document.querySelector<HTMLElement>("#remote-time")!;
 const remoteProgress = document.querySelector<HTMLInputElement>("#remote-progress")!;
 const remoteVolume = document.querySelector<HTMLInputElement>("#remote-volume")!;
+const localMuteButton = document.querySelector<HTMLButtonElement>("#local-mute")!;
+// Caps under the volume sliders: the volume never goes above them.
+const localVolumeCap = document.querySelector<HTMLInputElement>("#local-volume-cap")!;
+const remoteVolumeCap = document.querySelector<HTMLInputElement>("#remote-volume-cap")!;
+const remoteMuteButton = document.querySelector<HTMLButtonElement>("#remote-mute")!;
+// Cast has no mute command here; muting sets volume 0 and remembers the level.
+let remoteVolumeBeforeMute: number | undefined;
+// The device level last pulled down to the Cast cap; stops a loop when the
+// receiver rounds the capped level up to its own volume step.
+let remoteCapEnforcedFrom: number | undefined;
 const previousTrackButton = document.querySelector<HTMLButtonElement>("#previous-track")!;
 const nextTrackButton = document.querySelector<HTMLButtonElement>("#next-track")!;
 const shuffleButton = document.querySelector<HTMLButtonElement>("#shuffle-button")!;
@@ -456,7 +469,10 @@ for (const input of hueInputs) input.addEventListener("input", () => setHue(inpu
 resetColorsButton.addEventListener("click", () => {
   resetHues();
   syncHueInputs();
+  applyTitleContrast(DEFAULT_TITLE_CONTRAST, true);
 });
+titleContrastInput.addEventListener("input", () => applyTitleContrast(Number(titleContrastInput.value), true));
+applyTitleContrast(Number(localStorage.getItem(TITLE_CONTRAST_KEY) ?? DEFAULT_TITLE_CONTRAST));
 fontSelect.addEventListener("change", () => applyFont(fontSelect.value));
 // In narrow windows the header settings collapse into a menu behind this toggle.
 settingsToggle.addEventListener("click", () => setHeaderSettingsOpen(!headerSettings.classList.contains("open")));
@@ -516,9 +532,36 @@ localProgress.addEventListener("change", () => {
   renderLocalTransport();
 });
 localVolume.addEventListener("input", () => {
-  player.volume = Number(localVolume.value);
+  const level = Math.min(Number(localVolume.value), volumeCap(localVolumeCap));
+  localVolume.value = String(level);
+  player.volume = level;
+  // Moving the volume while muted unmutes, as in most players.
+  player.muted = false;
   updateRangeProgress(localVolume, player.volume, 1);
 });
+player.addEventListener("volumechange", renderMuteButtons);
+localMuteButton.addEventListener("click", toggleLocalMute);
+remoteMuteButton.addEventListener("click", () => void toggleRemoteMute());
+initializeVolumeCap(localVolumeCap, "flac-cast-volume-cap");
+initializeVolumeCap(remoteVolumeCap, "flac-cast-cast-volume-cap");
+localVolumeCap.addEventListener("input", () => {
+  const cap = volumeCap(localVolumeCap);
+  if (player.volume <= cap) return;
+  player.volume = cap;
+  localVolume.value = String(cap);
+  updateRangeProgress(localVolume, cap, 1);
+});
+// A volume restored before the cap was read is brought under it.
+localVolumeCap.dispatchEvent(new Event("input"));
+const volumeTips = new Map<HTMLInputElement, (input: HTMLInputElement) => void>();
+setupVolumeTip(localVolume, localVolumeCap);
+setupVolumeTip(remoteVolume, remoteVolumeCap);
+// Cast is lowered once the cap is let go, not on every step of the drag.
+remoteVolumeCap.addEventListener("change", () => {
+  const cap = volumeCap(remoteVolumeCap);
+  if (currentCastState.connected && (currentCastState.volumeLevel ?? 0) > cap) void applyRemoteVolume(cap);
+});
+renderMuteButtons();
 window.hires.onMiniPlayerSeek((seconds) => void seekToLyricsTime(seconds));
 window.hires.onTaskbarPlaybackCommand((command) => {
   if (command === "previous") void playPrevious();
@@ -571,6 +614,8 @@ remoteProgress.addEventListener("change", async () => {
 });
 remoteVolume.addEventListener("input", () => {
   changingRemoteVolume = true;
+  remoteVolumeBeforeMute = undefined;
+  remoteVolume.value = String(Math.min(Number(remoteVolume.value), volumeCap(remoteVolumeCap)));
   updateRangeProgress(remoteVolume, Number(remoteVolume.value), 1);
 });
 remoteVolume.addEventListener("change", async () => {
@@ -583,18 +628,22 @@ window.addEventListener("wheel", (event) => {
   event.stopPropagation();
   const direction = event.deltaY < 0 ? 1 : -1;
   if (!currentCastState.connected) {
-    const nextLevel = Math.max(0, Math.min(1, player.volume + direction * 0.03));
+    const nextLevel = Math.max(0, Math.min(volumeCap(localVolumeCap), player.volume + direction * 0.03));
     player.volume = nextLevel;
+    player.muted = false;
     localVolume.value = String(nextLevel);
     updateRangeProgress(localVolume, nextLevel, 1);
+    volumeTips.get(localVolume)?.(localVolume);
     return;
   }
   const currentLevel = currentCastState.volumeLevel ?? (Number(remoteVolume.value) || 0.5);
-  const nextLevel = Math.max(0, Math.min(1, currentLevel + direction * 0.03));
+  const nextLevel = Math.max(0, Math.min(volumeCap(remoteVolumeCap), currentLevel + direction * 0.03));
   changingRemoteVolume = true;
+  remoteVolumeBeforeMute = undefined;
   currentCastState = { ...currentCastState, volumeLevel: nextLevel };
   remoteVolume.value = String(nextLevel);
   updateRangeProgress(remoteVolume, nextLevel, 1);
+  volumeTips.get(remoteVolume)?.(remoteVolume);
   if (remoteVolumeWheelTimer) clearTimeout(remoteVolumeWheelTimer);
   remoteVolumeWheelTimer = setTimeout(() => {
     remoteVolumeWheelTimer = undefined;
@@ -614,7 +663,8 @@ castDisconnect.addEventListener("click", async () => {
   }
 });
 
-async function applyRemoteVolume(level: number): Promise<void> {
+async function applyRemoteVolume(requested: number): Promise<void> {
+  const level = Math.min(requested, volumeCap(remoteVolumeCap));
   try {
     currentCastState = await window.hires.castVolume(level);
     renderCastState();
@@ -921,12 +971,139 @@ function createFolderHeading(folder: string | undefined, count: number): HTMLEle
   return heading;
 }
 
+function toggleLocalMute(): void {
+  if (player.muted || player.volume === 0) {
+    player.muted = false;
+    // A slider dragged to zero comes back at a usable level.
+    if (player.volume === 0) {
+      const level = Math.min(0.5, volumeCap(localVolumeCap));
+      player.volume = level;
+      localVolume.value = String(level);
+      updateRangeProgress(localVolume, level, 1);
+    }
+  } else player.muted = true;
+  renderMuteButtons();
+}
+
+async function toggleRemoteMute(): Promise<void> {
+  if (!currentCastState.connected || currentCastState.volumeLevel == null) return;
+  const muted = currentCastState.volumeLevel === 0;
+  const level = muted ? Math.min(remoteVolumeBeforeMute || 0.5, volumeCap(remoteVolumeCap)) : 0;
+  remoteVolumeBeforeMute = muted ? undefined : currentCastState.volumeLevel;
+  changingRemoteVolume = true;
+  remoteVolume.value = String(level);
+  updateRangeProgress(remoteVolume, level, 1);
+  await applyRemoteVolume(level);
+}
+
+function volumeCap(input: HTMLInputElement): number {
+  const value = Number(input.value);
+  return Number.isFinite(value) && value > 0 ? Math.min(1, value) : 1;
+}
+
+function initializeVolumeCap(input: HTMLInputElement, storageKey: string): void {
+  const stored = Number(localStorage.getItem(storageKey));
+  input.value = String(Number.isFinite(stored) && stored >= 0.05 ? Math.min(1, stored) : 1);
+  const render = () => {
+    const cap = volumeCap(input);
+    updateRangeProgress(input, cap, 1);
+    input.title = t("maxVolume", { value: Math.round(cap * 100) });
+  };
+  render();
+  input.addEventListener("input", () => {
+    localStorage.setItem(storageKey, String(volumeCap(input)));
+    render();
+  });
+}
+
+/**
+ * A small bubble over the volume meter with the level ("43 %") or the cap
+ * ("Max 60 %"). It stays while the pointer or keyboard focus is on the control
+ * and lingers briefly after a change from the +/− buttons or the wheel.
+ */
+function setupVolumeTip(slider: HTMLInputElement, cap: HTMLInputElement): void {
+  const track = slider.parentElement;
+  if (!track) return;
+  const tip = document.createElement("span");
+  tip.className = "volume-tip";
+  tip.setAttribute("aria-hidden", "true");
+  track.append(tip);
+  let held: HTMLInputElement | undefined;
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  const hide = () => {
+    if (held) show(held);
+    else tip.classList.remove("is-visible");
+  };
+  const show = (input: HTMLInputElement) => {
+    const value = Math.max(0, Math.min(1, Number(input.value) || 0));
+    const percent = Math.round(value * 100);
+    tip.textContent = input === cap ? t("maxVolumeShort", { value: percent }) : `${percent} %`;
+    tip.style.left = `${value * 100}%`;
+    tip.classList.toggle("is-cap", input === cap);
+    tip.classList.add("is-visible");
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = held === input ? undefined : setTimeout(hide, 1200);
+  };
+  for (const input of [slider, cap]) {
+    // pointermove also re-takes the bubble after a drag that left the element.
+    for (const type of ["pointerenter", "pointermove"] as const) {
+      input.addEventListener(type, () => { if (held !== input || type === "pointerenter") { held = input; show(input); } });
+    }
+    input.addEventListener("pointerleave", () => {
+      if (held !== input || document.activeElement === input && input.matches(":focus-visible")) return;
+      held = undefined;
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(hide, 300);
+    });
+    input.addEventListener("input", () => show(input));
+    input.addEventListener("focus", () => { if (input.matches(":focus-visible")) { held = input; show(input); } });
+    input.addEventListener("blur", () => { if (held === input) { held = undefined; hide(); } });
+  }
+  volumeTips.set(slider, show);
+}
+
+function renderMuteButtons(): void {
+  setMuteButton(localMuteButton, player.muted || player.volume === 0);
+  setMuteButton(remoteMuteButton, currentCastState.volumeLevel === 0);
+  remoteMuteButton.disabled = currentCastState.volumeLevel == null;
+}
+
+function setMuteButton(button: HTMLButtonElement, muted: boolean): void {
+  button.setAttribute("aria-pressed", String(muted));
+  const label = t(muted ? "unmute" : "mute");
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.querySelector("use")?.setAttribute("href", muted ? "#icon-volume-muted" : "#icon-volume");
+}
+
+/** Pulls the Cast volume down to the cap when the receiver reports more (set from a phone, rounded up, or set before the cap). */
+function enforceRemoteVolumeCap(): void {
+  const level = currentCastState.volumeLevel;
+  if (!currentCastState.connected || level == null || changingRemoteVolume) return;
+  const cap = volumeCap(remoteVolumeCap);
+  if (level <= cap + 0.005) {
+    remoteCapEnforcedFrom = undefined;
+    return;
+  }
+  if (remoteCapEnforcedFrom === level) return;
+  remoteCapEnforcedFrom = level;
+  changingRemoteVolume = true;
+  remoteVolume.value = String(cap);
+  updateRangeProgress(remoteVolume, cap, 1);
+  void applyRemoteVolume(cap);
+}
+
 function nudgeVolume(button: HTMLButtonElement): void {
-  const slider = button.parentElement?.querySelector<HTMLInputElement>(".volume-slider");
+  const group = button.closest(".volume-group");
+  const slider = group?.querySelector<HTMLInputElement>(".volume-slider");
   if (!slider) return;
+  const cap = group?.querySelector<HTMLInputElement>(".volume-cap");
+  const max = cap ? volumeCap(cap) : 1;
   const step = Number(slider.step) || 0.01;
   const direction = Number(button.dataset.volumeStep) || 0;
-  const next = Math.min(1, Math.max(0, Math.round((Number(slider.value) + step * direction) / step) * step));
+  const next = Math.min(max, Math.max(0, Math.round((Number(slider.value) + step * direction) / step) * step));
+  // At the cap "+" does nothing; it never lifts the level past the line.
+  if (direction > 0 && next <= Number(slider.value) && Number(slider.value) <= max) return;
   slider.value = String(next);
   slider.dispatchEvent(new Event("input", { bubbles: true }));
   slider.dispatchEvent(new Event("change", { bubbles: true }));
@@ -3215,7 +3392,9 @@ function renderRemoteTransport(): void {
     remoteVolume.value = String(currentCastState.volumeLevel);
   }
   updateRangeProgress(remoteVolume, Number(remoteVolume.value), 1);
+  enforceRemoteVolumeCap();
   updateLyricsSync(currentTime);
+  renderMuteButtons();
   if (currentCastState.connected) sendMiniPlayerState(currentTime, duration);
 }
 
@@ -3878,7 +4057,7 @@ function restorePlaybackSession(): void {
     prepareLyricsForTrack(track);
     player.src = track.localUrl;
     player.dataset.trackId = track.id;
-    player.volume = Math.max(0, Math.min(1, session.volume ?? 1));
+    player.volume = Math.max(0, Math.min(volumeCap(localVolumeCap), session.volume ?? 1));
     localVolume.value = String(player.volume);
     player.addEventListener("loadedmetadata", () => {
       player.currentTime = Math.min(session!.currentTime ?? 0, player.duration || Number.POSITIVE_INFINITY);
@@ -3924,6 +4103,9 @@ function handleKeyboardShortcut(event: KeyboardEvent): void {
     const delta = event.key === "ArrowRight" ? 5 : -5;
     if (currentCastState.connected) void window.hires.castSeek(Math.max(0, (currentCastState.currentTime ?? 0) + delta));
     else player.currentTime = Math.max(0, Math.min(player.duration || Number.POSITIVE_INFINITY, player.currentTime + delta));
+  } else if (event.key.toLocaleLowerCase() === "m" && !event.metaKey && !event.ctrlKey) {
+    if (currentCastState.connected) void toggleRemoteMute();
+    else toggleLocalMute();
   } else if (event.key.toLocaleLowerCase() === "s") {
     toggleShuffle();
   } else if (event.key.toLocaleLowerCase() === "r") {
@@ -4096,6 +4278,14 @@ function stepZoom(direction: -1 | 0 | 1): void {
     uiZoomSelect.value = String(target);
   }
   applyZoomSetting(uiZoomSelect.value, true);
+}
+
+/** How far title asides, separators and numbers move away from the title colour (0-100). */
+function applyTitleContrast(value: number, persist = false): void {
+  const contrast = Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : DEFAULT_TITLE_CONTRAST;
+  titleContrastInput.value = String(contrast);
+  document.documentElement.style.setProperty("--tt-strength", String(contrast / 100));
+  if (persist) localStorage.setItem(TITLE_CONTRAST_KEY, String(contrast));
 }
 
 function syncHueInputs(): void {
@@ -4337,16 +4527,25 @@ function createTrackDescription(track: Track, includeAlbum = true): HTMLElement 
   // Title and artist read first; asides, separators and numbers recede.
   const title = document.createElement("strong");
   const taggedArtist = isKnownArtist(track.artist) ? track.artist : undefined;
-  for (const part of splitTitle(track.title, taggedArtist)) {
+  const parts = splitTitle(track.title, taggedArtist);
+  for (const part of parts) {
     title.append(part.kind === "title" ? part.text : createTextElement("span", `tt-${part.kind}`, part.text));
   }
-  const details = document.createElement("small");
-  details.append(createTextElement("span", taggedArtist ? "track-artist" : "track-artist unknown", displayArtist(track.artist)));
-  // Albums the tags do not name are left out instead of reading "Unknown album".
+  // "Unknown artist" and "Unknown album" are left out when they add nothing:
+  // the file name already names the artist, or the tags name no album.
+  const details: HTMLElement[] = [];
+  if (taggedArtist) details.push(createTextElement("span", "track-artist", taggedArtist));
+  else if (!parts.some((part) => part.kind === "artist")) details.push(createTextElement("span", "track-artist unknown", t("unknownArtist")));
   if (includeAlbum && isKnownAlbum(track.album)) {
-    details.append(createTextElement("span", "track-dot", " · "), createTextElement("span", "track-album", track.album));
+    if (details.length > 0) details.push(createTextElement("span", "track-dot", " · "));
+    details.push(createTextElement("span", "track-album", track.album));
   }
-  wrapper.append(title, details);
+  wrapper.append(title);
+  if (details.length > 0) {
+    const small = document.createElement("small");
+    small.append(...details);
+    wrapper.append(small);
+  }
   return wrapper;
 }
 
