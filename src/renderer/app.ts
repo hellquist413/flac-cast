@@ -1,4 +1,4 @@
-import type { CastDevice, CastState, CastTrack, LibraryResult, Playlist, SyncedLyrics, Track } from "../shared/contracts.js";
+import type { CastDevice, CastState, CastTrack, LibraryResult, MiniPlayerState, Playlist, SyncedLyrics, Track } from "../shared/contracts.js";
 import { buildAlbumGroups, type Album } from "./album-grouping.js";
 import { castPlaybackReachedEnd, castQueueCurrentIndex, distinctCastHistory, reconcileCastScheduledFuture, remoteTrackIdForAdoption } from "./cast-playback-state.js";
 import { normalizeCollectionGridSize, normalizeCollectionSortDirection, normalizeCollectionViewMode, sortCollectionItems, summarizeCollectionTracks, type CollectionGridSize, type CollectionSortDirection, type CollectionViewMode } from "./collection-view.js";
@@ -8,6 +8,8 @@ import type { SearchTrackRecord, SearchWorkerRequest, SearchWorkerResponse } fro
 import { toDataURL as qrDataUrl } from "qrcode";
 import { PlayerColors } from "./player-colors.js";
 import { Waveform } from "./waveform.js";
+import { applyColorTuning, hueFor, resetHues, setHue, setPlayerAccentFromArtwork, type HueGroup } from "./color-tuning.js";
+import { splitTitle } from "./title-parts.js";
 
 type Artist = {
   name: string;
@@ -39,6 +41,9 @@ const hdrDynamicRangeQuery = window.matchMedia("(dynamic-range: high)");
 
 const languageSelect = document.querySelector<HTMLSelectElement>("#language")!;
 const displayModeSelect = document.querySelector<HTMLSelectElement>("#display-mode")!;
+const uiZoomSelect = document.querySelector<HTMLSelectElement>("#ui-zoom")!;
+const hueInputs = Array.from(document.querySelectorAll<HTMLInputElement>("input[data-hue-group]"));
+const resetColorsButton = document.querySelector<HTMLButtonElement>("#reset-colors")!;
 const themeSelect = document.querySelector<HTMLSelectElement>("#theme")!;
 const settingsToggle = document.querySelector<HTMLButtonElement>("#settings-toggle")!;
 const fontSelect = document.querySelector<HTMLSelectElement>("#app-font")!;
@@ -85,8 +90,6 @@ const artistsTab = document.querySelector<HTMLButtonElement>("#artists-tab")!;
 const playlistsTab = document.querySelector<HTMLButtonElement>("#playlists-tab")!;
 const aboutTab = document.querySelector<HTMLButtonElement>("#about-tab")!;
 const viewTabs = document.querySelector<HTMLElement>(".view-tabs")!;
-const libraryBackButton = document.querySelector<HTMLButtonElement>("#library-back")!;
-const libraryForwardButton = document.querySelector<HTMLButtonElement>("#library-forward")!;
 const libraryToolbar = document.querySelector<HTMLElement>(".library-toolbar")!;
 const folderLabel = document.querySelector<HTMLElement>("#folder")!;
 const countLabel = document.querySelector<HTMLElement>("#count")!;
@@ -237,6 +240,7 @@ let lastDeviceRefreshAt = 0;
 let castDiscoveryGeneration = 0;
 let castDeviceRefreshInFlight: Promise<number> | undefined;
 let lastTaskbarSignature = "";
+let lastMiniPlayerSignature = "";
 let currentLyrics: SyncedLyrics | undefined;
 let lyricsViewState: "idle" | "loading" | "found" | "instrumental" | "missing" | "error" = "idle";
 let lyricsRequest = 0;
@@ -443,8 +447,16 @@ metadataDialog.addEventListener("click", (event) => {
   if (event.target === metadataDialog) metadataDialog.close();
 });
 languageSelect.addEventListener("change", () => changeLanguage(normalizeLanguage(languageSelect.value)));
+// The menu bar player follows theme, font and language even while paused.
+for (const select of [languageSelect, themeSelect, fontSelect]) select.addEventListener("change", () => setTimeout(refreshMiniPlayerState));
 displayModeSelect.addEventListener("change", () => applyDisplayMode(normalizeDisplayMode(displayModeSelect.value)));
 themeSelect.addEventListener("change", () => applyTheme(normalizeTheme(themeSelect.value)));
+uiZoomSelect.addEventListener("change", () => applyZoomSetting(uiZoomSelect.value, true));
+for (const input of hueInputs) input.addEventListener("input", () => setHue(input.dataset.hueGroup as HueGroup, Number(input.value)));
+resetColorsButton.addEventListener("click", () => {
+  resetHues();
+  syncHueInputs();
+});
 fontSelect.addEventListener("change", () => applyFont(fontSelect.value));
 // In narrow windows the header settings collapse into a menu behind this toggle.
 settingsToggle.addEventListener("click", () => setHeaderSettingsOpen(!headerSettings.classList.contains("open")));
@@ -460,8 +472,12 @@ albumsTab.addEventListener("click", () => openLibraryView("albums"));
 artistsTab.addEventListener("click", () => openLibraryView("artists"));
 playlistsTab.addEventListener("click", () => openLibraryView("playlists"));
 aboutTab.addEventListener("click", () => openLibraryView("about"));
-libraryBackButton.addEventListener("click", () => navigateLibraryHistory("back"));
-libraryForwardButton.addEventListener("click", () => navigateLibraryHistory("forward"));
+// Library history: mouse back/forward buttons, Cmd+[ / Cmd+] and Alt+Left / Alt+Right.
+window.addEventListener("mouseup", (event) => {
+  if (event.button !== 3 && event.button !== 4) return;
+  event.preventDefault();
+  navigateLibraryHistory(event.button === 3 ? "back" : "forward");
+});
 librarySearch.addEventListener("input", () => {
   searchQuery = librarySearch.value.trim();
   updateSearchNavigation(searchQuery);
@@ -503,6 +519,7 @@ localVolume.addEventListener("input", () => {
   player.volume = Number(localVolume.value);
   updateRangeProgress(localVolume, player.volume, 1);
 });
+window.hires.onMiniPlayerSeek((seconds) => void seekToLyricsTime(seconds));
 window.hires.onTaskbarPlaybackCommand((command) => {
   if (command === "previous") void playPrevious();
   else if (command === "next") void playNext();
@@ -1201,13 +1218,7 @@ function renderLibraryLocation(location: LibraryLocation, scrollY: number): void
 }
 
 function finishLibraryNavigation(scrollY: number): void {
-  updateLibraryNavigationButtons();
   requestAnimationFrame(() => requestAnimationFrame(() => libraryScroll.scrollTo({ top: Math.max(0, scrollY) })));
-}
-
-function updateLibraryNavigationButtons(): void {
-  libraryBackButton.disabled = libraryBackHistory.length === 0;
-  libraryForwardButton.disabled = libraryForwardHistory.length === 0;
 }
 
 function sameLibraryLocation(left: LibraryLocation, right: LibraryLocation): boolean {
@@ -1227,14 +1238,12 @@ function updateSearchNavigation(query: string): void {
   }
   if (currentLibraryLocation.kind === "search") {
     currentLibraryLocation = { ...currentLibraryLocation, query };
-    updateLibraryNavigationButtons();
     return;
   }
   libraryBackHistory.push({ location: currentLibraryLocation, scrollY: libraryScroll.scrollTop });
   if (libraryBackHistory.length > 50) libraryBackHistory.shift();
   libraryForwardHistory.length = 0;
   currentLibraryLocation = { kind: "search", view: getCurrentView(), query };
-  updateLibraryNavigationButtons();
 }
 
 function showSearchResults(delay = SEARCH_DEBOUNCE_MS): void {
@@ -2075,6 +2084,16 @@ function createTrackRow(track: Track, context: Track[], options: TrackRowOptions
     void playTrack(track, context);
   });
 
+  const queue = createRowIconButton("queue", t("addToQueue"), "row-queue-button");
+  queue.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void enqueueTrack(track, false);
+    // The footer's queue count changes too; the flash confirms which row was added.
+    queue.classList.remove("queued");
+    void queue.offsetWidth;
+    queue.classList.add("queued");
+  });
+  queue.addEventListener("animationend", () => queue.classList.remove("queued"));
   const more = createMoreButton(t("trackOptions", { title: track.title }));
   more.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -2084,7 +2103,7 @@ function createTrackRow(track: Track, context: Track[], options: TrackRowOptions
     event.preventDefault();
     openTrackContextMenu(track, { x: event.clientX, y: event.clientY }, options.playlistId);
   });
-  row.append(play, more);
+  row.append(play, queue, more);
   applyTrackPlaybackState(row, track.id);
   return row;
 }
@@ -2113,12 +2132,16 @@ function applyTrackPlaybackState(row: HTMLElement, trackId: string | undefined):
 }
 
 function createMoreButton(label: string): HTMLButtonElement {
+  return createRowIconButton("more", label);
+}
+
+function createRowIconButton(icon: IconName, label: string, extraClass?: string): HTMLButtonElement {
   const button = document.createElement("button");
-  button.className = "more-button";
+  button.className = extraClass ? `more-button ${extraClass}` : "more-button";
   button.type = "button";
   button.title = label;
   button.setAttribute("aria-label", label);
-  button.append(createIcon("more"));
+  button.append(createIcon(icon));
   return button;
 }
 
@@ -2356,9 +2379,9 @@ function hideContextMenu(): void {
   contextMenu.hidden = true;
 }
 
-async function enqueueTrack(track: Track): Promise<void> {
+async function enqueueTrack(track: Track, openPanel = true): Promise<void> {
   manualQueue.push(track);
-  setQueuePanelOpen(true);
+  if (openPanel) setQueuePanelOpen(true);
   updateQueueButtons();
   if (!selectedTrack) await playNext();
 }
@@ -3193,6 +3216,7 @@ function renderRemoteTransport(): void {
   }
   updateRangeProgress(remoteVolume, Number(remoteVolume.value), 1);
   updateLyricsSync(currentTime);
+  if (currentCastState.connected) sendMiniPlayerState(currentTime, duration);
 }
 
 function renderLocalTransport(): void {
@@ -3207,6 +3231,7 @@ function renderLocalTransport(): void {
   localTime.textContent = `${formatDuration(currentTime)} / ${formatDuration(duration)}`;
   updateRangeProgress(localProgress, currentTime, duration);
   updateLyricsSync(currentTime);
+  if (!currentCastState.connected) sendMiniPlayerState(currentTime, duration);
 }
 
 async function loadLyrics(track: Track): Promise<void> {
@@ -3456,7 +3481,7 @@ function setActiveTab(tab: LibraryView): void {
   artistsTab.classList.toggle("active", tab === "artists");
   playlistsTab.classList.toggle("active", tab === "playlists");
   aboutTab.classList.toggle("active", tab === "about");
-  viewTabs.closest(".library-toolbar")?.classList.toggle("about-active", tab === "about");
+  libraryToolbar.classList.toggle("about-active", tab === "about");
   const collectionActive = tab === "albums" || tab === "artists";
   libraryToolbar.classList.toggle("collection-active", collectionActive);
   trackSortControl.hidden = tab !== "tracks";
@@ -3879,6 +3904,12 @@ function handleKeyboardShortcut(event: KeyboardEvent): void {
     event.preventDefault();
     librarySearch.focus();
     librarySearch.select();
+  } else if ((event.metaKey && (event.key === "[" || event.key === "]")) || (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight"))) {
+    event.preventDefault();
+    navigateLibraryHistory(event.key === "[" || event.key === "ArrowLeft" ? "back" : "forward");
+  } else if ((event.metaKey || event.ctrlKey) && ["=", "+", "-", "0"].includes(event.key)) {
+    event.preventDefault();
+    stepZoom(event.key === "0" ? 0 : event.key === "-" ? -1 : 1);
   } else if (event.code === "Space") {
     event.preventDefault();
     void togglePlayback("keyboard-space");
@@ -3947,6 +3978,38 @@ function updateTaskbarControls(): void {
   if (signature === lastTaskbarSignature) return;
   lastTaskbarSignature = signature;
   window.hires.setTaskbarPlaybackState(state);
+  refreshMiniPlayerState();
+}
+
+function refreshMiniPlayerState(): void {
+  if (currentCastState.connected) {
+    sendMiniPlayerState(currentCastState.currentTime ?? 0, currentCastState.duration ?? selectedTrack?.durationSeconds ?? 0);
+  } else {
+    sendMiniPlayerState(player.currentTime || 0, Number.isFinite(player.duration) ? player.duration : (selectedTrack?.durationSeconds ?? 0));
+  }
+}
+
+/** Keeps the macOS menu bar player in step; sent at most once per second of playback. */
+function sendMiniPlayerState(currentTime: number, duration: number): void {
+  const hasTrack = Boolean(selectedTrack);
+  const state: MiniPlayerState = {
+    hasTrack,
+    isPlaying: currentCastState.connected ? currentCastState.playerState === "PLAYING" : hasTrack && !player.paused && !player.ended,
+    canGoPrevious: hasTrack,
+    canGoNext: hasTrack && !nextTrackButton.disabled,
+    title: selectedTrack?.title,
+    artist: selectedTrack ? displayArtist(selectedTrack.artist) : undefined,
+    artworkUrl: selectedTrack?.artworkUrl,
+    currentTime: Math.floor(currentTime),
+    duration: Math.round(duration),
+    theme: document.documentElement.dataset.theme === "lime" ? "lime" : "graphite",
+    font: document.documentElement.style.getPropertyValue("--user-font").trim() || undefined,
+    language: getLanguage()
+  };
+  const signature = JSON.stringify(state);
+  if (signature === lastMiniPlayerSignature) return;
+  lastMiniPlayerSignature = signature;
+  window.hires.setMiniPlayerState(state);
 }
 
 function shuffle<T>(items: T[]): T[] {
@@ -4006,10 +4069,37 @@ function setButtonIcon(button: HTMLButtonElement, name: "play" | "pause"): void 
   button.replaceChildren(createIcon(name));
 }
 
+const ZOOM_STORAGE_KEY = "flac-cast-zoom";
+
 function initializeUiScale(): void {
+  const stored = localStorage.getItem(ZOOM_STORAGE_KEY) ?? "auto";
+  uiZoomSelect.value = Array.from(uiZoomSelect.options).some((option) => option.value === stored) ? stored : "auto";
+  applyZoomSetting(uiZoomSelect.value);
+}
+
+/** "auto" follows the screen width; otherwise a fixed zoom factor from the settings menu. */
+function applyZoomSetting(value: string, persist = false): void {
+  if (persist) localStorage.setItem(ZOOM_STORAGE_KEY, value);
   const screenWidth = window.screen.availWidth;
-  const scale = screenWidth >= 3000 ? 1.25 : screenWidth >= 2200 ? 1.15 : screenWidth >= 1700 ? 1.08 : 1;
-  void applyUiScale(scale);
+  const automatic = screenWidth >= 3000 ? 1.25 : screenWidth >= 2200 ? 1.15 : screenWidth >= 1700 ? 1.08 : 1;
+  void applyUiScale(value === "auto" ? automatic : Number(value));
+}
+
+/** Cmd/Ctrl + and - step through the zoom options; Cmd/Ctrl 0 returns to auto. */
+function stepZoom(direction: -1 | 0 | 1): void {
+  if (direction === 0) uiZoomSelect.value = "auto";
+  else {
+    const steps = Array.from(uiZoomSelect.options).map((option) => Number(option.value)).filter(Number.isFinite);
+    const current = appliedUiScale || 1;
+    const target = direction > 0 ? steps.find((step) => step > current + 0.001) : steps.reverse().find((step) => step < current - 0.001);
+    if (target === undefined) return;
+    uiZoomSelect.value = String(target);
+  }
+  applyZoomSetting(uiZoomSelect.value, true);
+}
+
+function syncHueInputs(): void {
+  for (const input of hueInputs) input.value = String(hueFor(input.dataset.hueGroup as HueGroup));
 }
 
 function isFontInstalled(family: string): boolean {
@@ -4099,6 +4189,8 @@ function initializeTheme(): void {
 function applyTheme(theme: Theme, persist = true): void {
   themeSelect.value = theme;
   document.documentElement.dataset.theme = theme;
+  applyColorTuning();
+  syncHueInputs();
   if (persist) {
     localStorage.setItem("flac-cast-theme", theme);
     playerColors.sync();
@@ -4118,6 +4210,8 @@ function applyDisplayMode(mode: DisplayMode, persist = true): void {
   displayModeSelect.value = mode;
   document.documentElement.dataset.displayMode = mode;
   document.documentElement.classList.toggle("hdr-enhanced", mode === "hdr" || (mode === "auto" && hdrDynamicRangeQuery.matches));
+  applyColorTuning();
+  syncHueInputs();
   if (persist) localStorage.setItem("flac-cast-display-mode", mode);
 }
 
@@ -4165,7 +4259,7 @@ async function applyPlayerAccent(artworkUrl?: string): Promise<void> {
   playerColors.sync();
   const rootStyle = document.documentElement.style;
   if (!artworkUrl) {
-    rootStyle.removeProperty("--player-accent");
+    clearArtworkAccent();
     return;
   }
   const pending = artworkAccentCache.get(artworkUrl) ?? extractArtworkAccent(artworkUrl);
@@ -4173,8 +4267,17 @@ async function applyPlayerAccent(artworkUrl?: string): Promise<void> {
   while (artworkAccentCache.size > 32) artworkAccentCache.delete(artworkAccentCache.keys().next().value!);
   const accent = await pending.catch(() => undefined);
   if (selectedTrack?.artworkUrl !== artworkUrl) return;
-  if (accent) rootStyle.setProperty("--player-accent", accent);
-  else rootStyle.removeProperty("--player-accent");
+  if (accent) {
+    setPlayerAccentFromArtwork(true);
+    rootStyle.setProperty("--player-accent", accent);
+  } else clearArtworkAccent();
+}
+
+function clearArtworkAccent(): void {
+  setPlayerAccentFromArtwork(false);
+  document.documentElement.style.removeProperty("--player-accent");
+  // Falls back to the theme accent, with the accent hue if one is set.
+  applyColorTuning();
 }
 
 function extractArtworkAccent(url: string): Promise<string> {
@@ -4231,19 +4334,36 @@ function extractArtworkAccent(url: string): Promise<string> {
 function createTrackDescription(track: Track, includeAlbum = true): HTMLElement {
   const wrapper = document.createElement("span");
   wrapper.className = "track-copy";
-  wrapper.append(
-    createTextElement("strong", "", track.title),
-    createTextElement("small", "", includeAlbum ? `${displayArtist(track.artist)} · ${displayAlbum(track.album)}` : displayArtist(track.artist))
-  );
+  // Title and artist read first; asides, separators and numbers recede.
+  const title = document.createElement("strong");
+  const taggedArtist = isKnownArtist(track.artist) ? track.artist : undefined;
+  for (const part of splitTitle(track.title, taggedArtist)) {
+    title.append(part.kind === "title" ? part.text : createTextElement("span", `tt-${part.kind}`, part.text));
+  }
+  const details = document.createElement("small");
+  details.append(createTextElement("span", taggedArtist ? "track-artist" : "track-artist unknown", displayArtist(track.artist)));
+  // Albums the tags do not name are left out instead of reading "Unknown album".
+  if (includeAlbum && isKnownAlbum(track.album)) {
+    details.append(createTextElement("span", "track-dot", " · "), createTextElement("span", "track-album", track.album));
+  }
+  wrapper.append(title, details);
   return wrapper;
 }
 
+function isKnownArtist(value?: string): value is string {
+  return Boolean(value) && value !== "Artista desconocido" && value !== "Unknown artist";
+}
+
+function isKnownAlbum(value?: string): value is string {
+  return Boolean(value) && value !== "Álbum desconocido" && value !== "Unknown album";
+}
+
 function displayArtist(value?: string): string {
-  return !value || value === "Artista desconocido" || value === "Unknown artist" ? t("unknownArtist") : value;
+  return isKnownArtist(value) ? value : t("unknownArtist");
 }
 
 function displayAlbum(value?: string): string {
-  return !value || value === "Álbum desconocido" || value === "Unknown album" ? t("unknownAlbum") : value;
+  return isKnownAlbum(value) ? value : t("unknownAlbum");
 }
 
 function createTextElement(tag: string, className: string, text: string): HTMLElement {

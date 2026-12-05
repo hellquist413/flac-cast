@@ -24,6 +24,7 @@
       <symbol id="icon-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none" /></symbol>
       <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></symbol>
       <symbol id="icon-font" viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6" /></symbol>
+      <symbol id="icon-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m16 16 5 5M8 11h6M11 8v6" /></symbol>
       <symbol id="icon-language" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></symbol>
       <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></symbol>
       <symbol id="icon-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h2v2h-2ZM18 14h2M14 20h2M18 18h2v2" /></symbol>
@@ -44,83 +45,19 @@
       <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m16 16 5 5" /></symbol>
     </svg>
     <header>
-      <div>
+      <div class="brand">
         <p class="eyebrow" data-i18n="localPlayer">LOCAL MUSIC PLAYER</p>
         <h1>Flac Cast</h1>
       </div>
-      <div class="header-actions">
-        <button id="choose-folder" class="library-button" type="button" data-i18n-aria="libraries" aria-label="Libraries" data-i18n-title="libraries" title="Libraries"><svg class="control-icon" aria-hidden="true"><use href="#icon-folder-plus" /></svg></button>
-        <button id="settings-toggle" class="settings-toggle" type="button" aria-expanded="false" aria-controls="header-settings" data-i18n-aria="settings" aria-label="Settings" data-i18n-title="settings" title="Settings"><svg class="control-icon" aria-hidden="true"><use href="#icon-settings" /></svg></button>
-        <div id="header-settings" class="header-settings">
-        <button id="settings-about" type="button" class="color-settings-button" data-i18n="about">About</button>
-        <button id="player-colors" type="button" class="color-settings-button" data-i18n="playerColors" aria-haspopup="dialog">Player colors</button>
-        <label class="language-control display-control" data-i18n-title="displayMode" title="Display mode">
-          <svg class="control-icon" aria-hidden="true"><use href="#icon-display" /></svg>
-          <span data-i18n="displayMode">Display</span>
-          <select id="display-mode" data-i18n-aria="displayMode" aria-label="Display mode">
-            <option value="auto" data-i18n="displayAuto">Auto</option>
-            <option value="sdr" data-i18n="displaySdr">SDR</option>
-            <option value="hdr" data-i18n="displayHdr">HDR</option>
-          </select>
-        </label>
-        <label class="language-control theme-control" data-i18n-title="theme" title="Theme">
-          <svg class="control-icon" aria-hidden="true"><use href="#icon-theme" /></svg>
-          <span data-i18n="theme">Theme</span>
-          <select id="theme" data-i18n-aria="theme" aria-label="Theme">
-            <option value="lime" data-i18n="themeLime">Lime</option>
-            <option value="graphite" data-i18n="themeGraphite">Graphite</option>
-          </select>
-        </label>
-        <label class="language-control" data-i18n-title="font" title="Font">
-          <svg class="control-icon" aria-hidden="true"><use href="#icon-font" /></svg>
-          <span data-i18n="font">Font</span>
-          <select id="app-font" data-i18n-aria="font" aria-label="Font"></select>
-        </label>
-        <label class="language-control" data-i18n-title="waveform" title="Waveform">
-          <svg class="control-icon" aria-hidden="true"><use href="#icon-volume" /></svg>
-          <span data-i18n="waveform">Waveform</span>
-          <select id="waveform-mode" data-i18n-aria="waveform" aria-label="Waveform">
-            <option value="on" data-i18n="settingOn">On</option>
-            <option value="off" data-i18n="settingOff">Off</option>
-          </select>
-        </label>
-        <label class="language-control" data-i18n-title="language" title="Language">
-          <svg class="control-icon" aria-hidden="true"><use href="#icon-language" /></svg>
-          <span data-i18n="language">Language</span>
-          <select id="language" data-i18n-aria="language" aria-label="Language">
-            <option value="en">English</option>
-            <option value="es">Español</option>
-          </select>
-        </label>
-        </div>
-      </div>
-    </header>
-
-    <main>
-      <section class="library-toolbar">
-        <div class="library-primary-navigation">
-          <nav class="history-navigation" data-i18n-aria="navigationHistory" aria-label="Navigation history">
-            <button id="library-back" type="button" data-i18n-title="navigateBack" title="Back" data-i18n-aria="navigateBack" aria-label="Back" disabled><svg class="control-icon" aria-hidden="true"><use href="#icon-back" /></svg></button>
-            <button id="library-forward" type="button" data-i18n-title="navigateForward" title="Forward" data-i18n-aria="navigateForward" aria-label="Forward" disabled><svg class="control-icon" aria-hidden="true"><use href="#icon-forward" /></svg></button>
-          </nav>
-          <nav class="view-tabs" data-i18n-aria="libraryView" aria-label="Library view">
-            <span id="tab-indicator" class="tab-indicator" aria-hidden="true"></span>
-            <button id="tracks-tab" class="view-tab active" data-i18n="tracks">Tracks</button>
-            <button id="albums-tab" class="view-tab" data-i18n="albums">Albums</button>
-            <button id="artists-tab" class="view-tab" data-i18n="artists">Artists</button>
-            <button id="playlists-tab" class="view-tab" data-i18n="playlists">Playlists</button>
-            <button id="about-tab" class="view-tab" data-i18n="about" hidden>About</button>
-          </nav>
-        </div>
-        <label class="search-control">
-          <span aria-hidden="true">⌕</span>
-          <input id="library-search" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="Search tracks, artists, or albums" autocomplete="off" />
-          <span id="search-index-status" class="search-index-status" hidden>
-            <i aria-hidden="true"></i>
-            <span data-i18n="indexingSearch">Indexing…</span>
-          </span>
-          <kbd>Ctrl F</kbd>
-        </label>
+      <div class="header-library-controls">
+        <nav class="view-tabs" data-i18n-aria="libraryView" aria-label="Library view">
+          <span id="tab-indicator" class="tab-indicator" aria-hidden="true"></span>
+          <button id="tracks-tab" class="view-tab active" data-i18n="tracks">Tracks</button>
+          <button id="albums-tab" class="view-tab" data-i18n="albums">Albums</button>
+          <button id="artists-tab" class="view-tab" data-i18n="artists">Artists</button>
+          <button id="playlists-tab" class="view-tab" data-i18n="playlists">Playlists</button>
+          <button id="about-tab" class="view-tab" data-i18n="about" hidden>About</button>
+        </nav>
         <div id="track-controls" class="track-controls">
           <label id="track-sort-control" class="sort-control">
             <span data-i18n="sort">Sort</span>
@@ -171,6 +108,85 @@
             </select>
           </label>
         </div>
+      </div>
+      <div class="header-actions">
+        <button id="choose-folder" class="library-button" type="button" data-i18n-aria="libraries" aria-label="Libraries" data-i18n-title="libraries" title="Libraries"><svg class="control-icon" aria-hidden="true"><use href="#icon-folder-plus" /></svg></button>
+        <button id="settings-toggle" class="settings-toggle" type="button" aria-expanded="false" aria-controls="header-settings" data-i18n-aria="settings" aria-label="Settings" data-i18n-title="settings" title="Settings"><svg class="control-icon" aria-hidden="true"><use href="#icon-settings" /></svg></button>
+        <div id="header-settings" class="header-settings">
+        <button id="settings-about" type="button" class="color-settings-button" data-i18n="about">About</button>
+        <button id="player-colors" type="button" class="color-settings-button" data-i18n="playerColors" aria-haspopup="dialog">Player colors</button>
+        <label class="language-control display-control" data-i18n-title="displayMode" title="Display mode">
+          <svg class="control-icon" aria-hidden="true"><use href="#icon-display" /></svg>
+          <span data-i18n="displayMode">Display</span>
+          <select id="display-mode" data-i18n-aria="displayMode" aria-label="Display mode">
+            <option value="auto" data-i18n="displayAuto">Auto</option>
+            <option value="sdr" data-i18n="displaySdr">SDR</option>
+            <option value="hdr" data-i18n="displayHdr">HDR</option>
+          </select>
+        </label>
+        <label class="language-control theme-control" data-i18n-title="theme" title="Theme">
+          <svg class="control-icon" aria-hidden="true"><use href="#icon-theme" /></svg>
+          <span data-i18n="theme">Theme</span>
+          <select id="theme" data-i18n-aria="theme" aria-label="Theme">
+            <option value="lime" data-i18n="themeLime">Lime</option>
+            <option value="graphite" data-i18n="themeGraphite">Graphite</option>
+          </select>
+        </label>
+        <div class="color-tuning">
+          <label class="hue-control"><span data-i18n="accentHue">Accent color</span><input type="range" min="0" max="360" step="1" data-hue-group="accent" data-i18n-aria="accentHue" aria-label="Accent color" /></label>
+          <label class="hue-control"><span data-i18n="textHue">Text color</span><input type="range" min="0" max="360" step="1" data-hue-group="text" data-i18n-aria="textHue" aria-label="Text color" /></label>
+          <label class="hue-control"><span data-i18n="lineHue">Borders</span><input type="range" min="0" max="360" step="1" data-hue-group="lines" data-i18n-aria="lineHue" aria-label="Borders" /></label>
+          <button id="reset-colors" type="button" class="color-settings-button reset-colors" data-i18n="resetColors">Reset colors</button>
+        </div>
+        <label class="language-control" data-i18n-title="font" title="Font">
+          <svg class="control-icon" aria-hidden="true"><use href="#icon-font" /></svg>
+          <span data-i18n="font">Font</span>
+          <select id="app-font" data-i18n-aria="font" aria-label="Font"></select>
+        </label>
+        <label class="language-control" data-i18n-title="zoom" title="Zoom">
+          <svg class="control-icon" aria-hidden="true"><use href="#icon-zoom" /></svg>
+          <span data-i18n="zoom">Zoom</span>
+          <select id="ui-zoom" data-i18n-aria="zoom" aria-label="Zoom">
+            <option value="auto" data-i18n="displayAuto">Auto</option>
+            <option value="0.8">80 %</option>
+            <option value="0.9">90 %</option>
+            <option value="1">100 %</option>
+            <option value="1.1">110 %</option>
+            <option value="1.25">125 %</option>
+            <option value="1.5">150 %</option>
+          </select>
+        </label>
+        <label class="language-control" data-i18n-title="waveform" title="Waveform">
+          <svg class="control-icon" aria-hidden="true"><use href="#icon-volume" /></svg>
+          <span data-i18n="waveform">Waveform</span>
+          <select id="waveform-mode" data-i18n-aria="waveform" aria-label="Waveform">
+            <option value="on" data-i18n="settingOn">On</option>
+            <option value="off" data-i18n="settingOff">Off</option>
+          </select>
+        </label>
+        <label class="language-control" data-i18n-title="language" title="Language">
+          <svg class="control-icon" aria-hidden="true"><use href="#icon-language" /></svg>
+          <span data-i18n="language">Language</span>
+          <select id="language" data-i18n-aria="language" aria-label="Language">
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
+        </label>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="library-toolbar">
+        <label class="search-control">
+          <span aria-hidden="true">⌕</span>
+          <input id="library-search" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="Search tracks, artists, or albums" autocomplete="off" />
+          <span id="search-index-status" class="search-index-status" hidden>
+            <i aria-hidden="true"></i>
+            <span data-i18n="indexingSearch">Indexing…</span>
+          </span>
+          <kbd>Ctrl F</kbd>
+        </label>
       </section>
       <div id="library-scroll" class="library-scroll">
         <section id="tracks" class="tracks">
