@@ -67,8 +67,9 @@ const preparedCastTracks = new Map<string, {
 }>();
 let upcomingCastTrackIds: string[] = [];
 let tray: Tray | undefined;
-// macOS menu bar player: a small popover under the tray icon.
+// The main library window. Dock, "Open Flac Cast" and media keys always target it, never the popover.
 let trayWindow: BrowserWindow | undefined;
+// macOS menu bar player: a small popover under the tray icon.
 let miniPlayer: BrowserWindow | undefined;
 let miniPlayerState: MiniPlayerState | undefined;
 let miniPlayerHiddenAt = 0;
@@ -196,6 +197,8 @@ async function createWindow(): Promise<void> {
       backgroundThrottling: false
     }
   });
+  // Known before the page loads, so a Dock click during startup cannot open a second window.
+  trayWindow = window;
 
   window.webContents.on("preload-error", (_event, preloadPath, error) => {
     console.error(`Error cargando preload: ${preloadPath}`, error);
@@ -503,6 +506,7 @@ ipcMain.handle("lyrics:open-contribution", async (): Promise<boolean> => {
 ipcMain.handle("app:set-language", (_event, language: "en" | "es"): "en" | "es" => {
   appLanguage = language === "es" ? "es" : "en";
   for (const window of BrowserWindow.getAllWindows()) {
+    if (window === miniPlayer) continue;
     updateTrayMenu(window);
     taskbarStateCache.delete(window.id);
     const state = taskbarPlaybackStates.get(window.id);
@@ -750,11 +754,10 @@ ipcMain.handle("playlist:remove-track", async (_event, playlistId: string, track
 });
 
 app.on("second-instance", () => {
-  const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+  const window = mainWindow();
   if (!window) return;
-  window.show();
-  if (window.isMinimized()) window.restore();
-  window.focus();
+  miniPlayer?.hide();
+  showTrayWindow(window);
 });
 
 if (hasSingleInstanceLock) app.whenReady().then(async () => {
@@ -784,15 +787,20 @@ app.on("window-all-closed", () => {
 });
 app.on("before-quit", () => { isQuitting = true; });
 app.on("will-quit", () => { globalShortcut.unregisterAll(); });
+// Dock icon: always the main window. The popover opens only from the menu bar icon.
 app.on("activate", () => {
-  const window = BrowserWindow.getAllWindows()[0];
-  if (!window) void createWindow();
-  else {
-    window.show();
-    if (window.isMinimized()) window.restore();
-    window.focus();
+  const window = mainWindow();
+  if (window) {
+    miniPlayer?.hide();
+    showTrayWindow(window);
+  } else if (BrowserWindow.getAllWindows().every((candidate) => candidate === miniPlayer)) {
+    void createWindow();
   }
 });
+
+function mainWindow(): BrowserWindow | undefined {
+  return trayWindow && !trayWindow.isDestroyed() ? trayWindow : undefined;
+}
 
 function registerMediaShortcuts(): void {
   const shortcuts: Array<[string, PlaybackCommand]> = [
@@ -801,8 +809,7 @@ function registerMediaShortcuts(): void {
     ["MediaPreviousTrack", "previous"]
   ];
   const results = shortcuts.map(([accelerator, command]) => globalShortcut.register(accelerator, () => {
-    const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
-    window?.webContents.send("playback:taskbar-command", command);
+    mainWindow()?.webContents.send("playback:taskbar-command", command);
   }));
   mediaShortcutsRegistered = results.every(Boolean);
   if (!mediaShortcutsRegistered) {
