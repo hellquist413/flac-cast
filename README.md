@@ -29,11 +29,8 @@ The application does not upload music to a cloud service. Local playback uses a 
 - **A volume cap** for both local playback and Cast, shown as a line on each volume meter. Dragging, the +/− buttons, the scroll wheel and the receiver itself all stop at it. Click the speaker icon to mute. A bubble shows the level and the cap while you hover or drag.
 - The status bar shows the **previous and next track**. Any track can show a **QR code** for a web search, so you can look it up on your phone.
 
-![The visualizer tab](docs/images/flac-cast-visualizer.png)
-
 ### Casting
 
-- **The visualizer follows Cast playback too.** It analyses a silent local copy of the track the receiver is playing, kept in sync with the receiver's position.
 - **AIFF on receivers that cannot decode it** now falls back to WAV instead of skipping to another track. The fork remembers per receiver which AIFF formats play as they are.
 
 ### macOS
