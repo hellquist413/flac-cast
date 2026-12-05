@@ -23,7 +23,6 @@ The application does not upload music to a cloud service. Local playback uses a 
 
 ### Playback
 
-- **A Tron-style visualizer tab** with segmented spectrum bars, a waveform line and a perspective grid that speeds up with the bass. Each band follows its own recent level, so a loud bassline bounces instead of sitting at the top.
 - **A waveform seek bar** in the player.
 - **One-click play:** hover a track and a play button appears over its artwork.
 - **Add to queue** directly from each row.
