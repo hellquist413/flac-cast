@@ -2261,6 +2261,23 @@ function createTrackRow(track: Track, context: Track[], options: TrackRowOptions
     void playTrack(track, context);
   });
 
+  // Shown over the artwork on hover: plays the row with one click. Keyboard
+  // users already have Enter, so it stays out of the tab order.
+  const quickPlay = document.createElement("button");
+  quickPlay.type = "button";
+  quickPlay.className = "row-play-button";
+  quickPlay.tabIndex = -1;
+  quickPlay.title = t("playNow");
+  quickPlay.setAttribute("aria-label", `${t("playNow")}: ${track.title}`);
+  quickPlay.append(createIcon("play"));
+  quickPlay.addEventListener("click", (event) => {
+    event.stopPropagation();
+    selectTrackRow(row, track.id);
+    // The current track resumes where it was paused; any other starts.
+    if (selectedTrack?.id === track.id) void togglePlayback("row");
+    else void playTrack(track, context);
+  });
+
   const queue = createRowIconButton("queue", t("addToQueue"), "row-queue-button");
   queue.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -2280,7 +2297,7 @@ function createTrackRow(track: Track, context: Track[], options: TrackRowOptions
     event.preventDefault();
     openTrackContextMenu(track, { x: event.clientX, y: event.clientY }, options.playlistId);
   });
-  row.append(play, queue, more);
+  row.append(play, quickPlay, queue, more);
   applyTrackPlaybackState(row, track.id);
   return row;
 }
