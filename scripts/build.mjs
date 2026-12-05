@@ -46,6 +46,23 @@ await Promise.all([
     outfile: fromRoot("dist/renderer/app.js")
   }),
   build({
+    entryPoints: [fromRoot("src/main/mini-preload.ts")],
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    external: ["electron"],
+    outfile: fromRoot("dist/main/mini-preload.cjs")
+  }),
+  build({
+    entryPoints: [fromRoot("src/renderer/mini.ts")],
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    target: "chrome138",
+    outfile: fromRoot("dist/renderer/mini.js")
+  }),
+  build({
     entryPoints: [fromRoot("src/renderer/search-worker.ts")],
     bundle: true,
     platform: "browser",
@@ -57,5 +74,7 @@ await Promise.all([
 
 await Promise.all([
   cp(fromRoot("src/renderer/index.html"), fromRoot("dist/renderer/index.html")),
-  cp(fromRoot("src/renderer/styles.css"), fromRoot("dist/renderer/styles.css"))
+  cp(fromRoot("src/renderer/styles.css"), fromRoot("dist/renderer/styles.css")),
+  cp(fromRoot("src/renderer/mini.html"), fromRoot("dist/renderer/mini.html")),
+  cp(fromRoot("src/renderer/mini.css"), fromRoot("dist/renderer/mini.css"))
 ]);

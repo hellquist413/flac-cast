@@ -58,6 +58,12 @@ const api: HiresApi = {
     ipcRenderer.on("playback:taskbar-command", handler);
     return () => ipcRenderer.removeListener("playback:taskbar-command", handler);
   },
+  setMiniPlayerState: (state) => ipcRenderer.send("mini-player:state", state),
+  onMiniPlayerSeek: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, seconds: number) => listener(seconds);
+    ipcRenderer.on("mini-player:seek", handler);
+    return () => ipcRenderer.removeListener("mini-player:seek", handler);
+  },
   getPlaylists: () => ipcRenderer.invoke("playlist:list"),
   createPlaylist: (name) => ipcRenderer.invoke("playlist:create", name),
   updatePlaylist: (id, changes) => ipcRenderer.invoke("playlist:update", id, changes),

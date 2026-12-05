@@ -1,0 +1,27 @@
+/* Menu bar player: the main stylesheet supplies theme tokens, fonts and the timeline. */
+html, body.mini-player { height: 100%; }
+body.mini-player { display: block; margin: 0; padding: 0; overflow: hidden; color: var(--text); background: var(--surface); font-family: var(--user-font, "Avenir Next"), -apple-system, sans-serif; user-select: none; -webkit-user-select: none; }
+.mini { display: grid; align-content: center; gap: 8px; height: 100%; box-sizing: border-box; padding: 12px 14px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.mini-now { display: grid; grid-template-columns: 48px minmax(0, 1fr) 28px; align-items: center; gap: 10px; }
+.mini-artwork { display: grid; place-items: center; width: 48px; height: 48px; overflow: hidden; border-radius: 6px; color: var(--muted); background: var(--surface-2); }
+.mini-artwork img { width: 100%; height: 100%; object-fit: cover; }
+.mini-artwork .control-icon { width: 20px; height: 20px; }
+.mini-copy { display: grid; gap: 2px; min-width: 0; }
+.mini-copy strong, .mini-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-copy strong { font-size: 14px; font-weight: 650; }
+.mini-copy span { color: var(--muted); font-size: 12px; }
+.mini-timeline { --range-progress: 0%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.mini-time { min-width: 34px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mini-time:last-child { text-align: right; }
+.mini .timeline { --player-accent: var(--accent); width: 100%; }
+.mini-controls { display: flex; justify-content: center; align-items: center; gap: 14px; }
+.mini-button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; color: var(--text-soft, var(--text)); background: transparent; cursor: pointer; }
+.mini-button .control-icon { width: 18px; height: 18px; }
+.mini-button:hover:not(:disabled) { color: var(--accent); background: var(--surface-2); }
+.mini-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mini-button:disabled { opacity: .35; cursor: default; }
+.mini-toggle { width: 36px; height: 36px; color: var(--on-accent); background: var(--accent); }
+.mini-toggle:hover:not(:disabled) { color: var(--on-accent); background: var(--accent); filter: brightness(1.08); }
+.mini-toggle .control-icon { width: 18px; height: 18px; }
+html[data-theme="graphite"] .mini-toggle { color: var(--accent); background: transparent; }
+html[data-theme="graphite"] .mini-toggle:hover:not(:disabled) { color: var(--accent); background: var(--surface-2); filter: none; }

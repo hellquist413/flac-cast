@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from "electron";
 import squirrelStartup = require("electron-squirrel-startup");
 import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -18,7 +18,7 @@ import { LosslessTranscoder } from "./lossless-transcoder.js";
 import { LyricsService } from "./lyrics.js";
 import { AudioEnvelopeService, type EnvelopeConsumer } from "./audio-envelope.js";
 import { PreferencesStore } from "./preferences.js";
-import type { CastDeliveryMode, CastQueueRequest, CastTrack, LibraryResult, PlaybackCommand, TaskbarPlaybackState } from "../shared/contracts.js";
+import type { CastDeliveryMode, CastQueueRequest, CastTrack, LibraryResult, MiniPlayerState, PlaybackCommand, TaskbarPlaybackState } from "../shared/contracts.js";
 
 if (squirrelStartup) app.quit();
 app.setName("Flac Cast");
@@ -67,6 +67,11 @@ const preparedCastTracks = new Map<string, {
 }>();
 let upcomingCastTrackIds: string[] = [];
 let tray: Tray | undefined;
+// macOS menu bar player: a small popover under the tray icon.
+let trayWindow: BrowserWindow | undefined;
+let miniPlayer: BrowserWindow | undefined;
+let miniPlayerState: MiniPlayerState | undefined;
+let miniPlayerHiddenAt = 0;
 let isQuitting = false;
 let mediaShortcutsRegistered = false;
 let appLanguage: "en" | "es" = "en";
@@ -678,6 +683,26 @@ ipcMain.on("playback:taskbar-state", (event, state: TaskbarPlaybackState) => {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (window) setTaskbarButtons(window, state);
 });
+ipcMain.on("mini-player:state", (event, value: unknown) => {
+  if (!trayWindow || event.sender !== trayWindow.webContents) return;
+  miniPlayerState = sanitizeMiniPlayerState(value);
+  if (miniPlayer && !miniPlayer.isDestroyed()) miniPlayer.webContents.send("mini-player:state", miniPlayerState);
+});
+ipcMain.on("mini-player:command", (event, command: unknown) => {
+  if (!miniPlayer || event.sender !== miniPlayer.webContents) return;
+  if (command === "hide") miniPlayer.hide();
+  else if (command === "open") {
+    miniPlayer.hide();
+    if (trayWindow) showTrayWindow(trayWindow);
+  } else if ((command === "previous" || command === "toggle" || command === "next") && trayWindow && !trayWindow.isDestroyed()) {
+    trayWindow.webContents.send("playback:taskbar-command", command);
+  }
+});
+ipcMain.on("mini-player:request-seek", (event, seconds: unknown) => {
+  if (!miniPlayer || event.sender !== miniPlayer.webContents) return;
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) return;
+  if (trayWindow && !trayWindow.isDestroyed()) trayWindow.webContents.send("mini-player:seek", seconds);
+});
 ipcMain.handle("playlist:list", () => preferences.getPlaylists());
 ipcMain.handle("playlist:create", async (_event, name: string) => {
   await preferences.createPlaylist(name);
@@ -971,20 +996,136 @@ function createTray(window: BrowserWindow): void {
     updateTrayMenu(window);
     return;
   }
-  tray = new Tray(nativeImage.createFromPath(join(app.getAppPath(), "assets", "icon.png")));
+  tray = new Tray(createTrayIcon());
   tray.setToolTip("Flac Cast");
   updateTrayMenu(window);
+  if (process.platform === "darwin") miniPlayer = createMiniPlayer();
+}
+
+/**
+ * The menu bar needs a small template image (macOS tints it for light and dark
+ * menu bars); the 512 px app icon would be drawn at full size. Other platforms
+ * keep the app icon.
+ */
+function createTrayIcon(): Electron.NativeImage {
+  if (process.platform !== "darwin") return nativeImage.createFromPath(join(app.getAppPath(), "assets", "icon.png"));
+  const scale = 2;
+  const size = 18 * scale;
+  const bitmap = Buffer.alloc(size * size * 4);
+  // The app icon's five bars, by height.
+  const heights = [0.44, 0.69, 0.9, 0.57, 0.4];
+  const barWidth = 4;
+  const pitch = 7;
+  const left = Math.floor((size - (heights.length * pitch - (pitch - barWidth))) / 2);
+  heights.forEach((fraction, bar) => {
+    const height = Math.round(fraction * size);
+    const top = Math.round((size - height) / 2);
+    const x0 = left + bar * pitch;
+    for (let y = top; y < top + height; y += 1) {
+      for (let x = x0; x < x0 + barWidth; x += 1) {
+        const cap = (y === top || y === top + height - 1) && (x === x0 || x === x0 + barWidth - 1);
+        if (!cap) bitmap.writeUInt32LE(0xff000000, (y * size + x) * 4);
+      }
+    }
+  });
+  const image = nativeImage.createFromBitmap(bitmap, { width: size, height: size, scaleFactor: scale });
+  image.setTemplateImage(true);
+  return image;
+}
+
+function createMiniPlayer(): BrowserWindow {
+  const popover = new BrowserWindow({
+    width: 340,
+    height: 138,
+    show: false,
+    frame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    backgroundColor: "#1c1c1f",
+    webPreferences: {
+      preload: join(__dirname, "mini-preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  popover.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  popover.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  popover.webContents.on("will-navigate", (event) => event.preventDefault());
+  popover.webContents.on("did-finish-load", () => {
+    if (miniPlayerState) popover.webContents.send("mini-player:state", miniPlayerState);
+  });
+  // Like a menu: any click elsewhere closes it.
+  popover.on("blur", () => {
+    if (!popover.isVisible()) return;
+    popover.hide();
+    miniPlayerHiddenAt = Date.now();
+  });
+  popover.on("closed", () => {
+    if (miniPlayer === popover) miniPlayer = undefined;
+  });
+  void popover.loadFile(join(__dirname, "../renderer/mini.html"));
+  return popover;
+}
+
+function toggleMiniPlayer(): void {
+  if (!tray) return;
+  if (!miniPlayer || miniPlayer.isDestroyed()) miniPlayer = createMiniPlayer();
+  // A click on the tray icon blurs the open popover first; that click closes it.
+  if (miniPlayer.isVisible() || Date.now() - miniPlayerHiddenAt < 250) {
+    miniPlayer.hide();
+    return;
+  }
+  const icon = tray.getBounds();
+  const { width, height } = miniPlayer.getBounds();
+  const area = screen.getDisplayMatching(icon).workArea;
+  const x = Math.min(Math.max(icon.x + icon.width / 2 - width / 2, area.x + 8), area.x + area.width - width - 8);
+  const y = Math.min(Math.max(icon.y + icon.height + 6, area.y + 6), area.y + area.height - height - 8);
+  miniPlayer.setPosition(Math.round(x), Math.round(y));
+  if (miniPlayerState) miniPlayer.webContents.send("mini-player:state", miniPlayerState);
+  miniPlayer.show();
+  miniPlayer.focus();
+}
+
+function showTrayWindow(window: BrowserWindow): void {
+  if (window.isDestroyed()) return;
+  window.show();
+  if (window.isMinimized()) window.restore();
+  window.focus();
+}
+
+function sanitizeMiniPlayerState(value: unknown): MiniPlayerState {
+  const input = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  const text = (item: unknown) => typeof item === "string" && item.trim() ? item.slice(0, 300) : undefined;
+  const seconds = (item: unknown) => typeof item === "number" && Number.isFinite(item) && item > 0 ? item : 0;
+  const artworkUrl = text(input.artworkUrl);
+  return {
+    hasTrack: input.hasTrack === true,
+    isPlaying: input.isPlaying === true,
+    canGoPrevious: input.canGoPrevious === true,
+    canGoNext: input.canGoNext === true,
+    title: text(input.title),
+    artist: text(input.artist),
+    // Only the local media server's artwork; the popover's CSP allows nothing else.
+    artworkUrl: artworkUrl && /^http:\/\/127\.0\.0\.1:\d+\//.test(artworkUrl) ? artworkUrl : undefined,
+    currentTime: seconds(input.currentTime),
+    duration: seconds(input.duration),
+    theme: input.theme === "lime" ? "lime" : "graphite",
+    font: text(input.font),
+    language: input.language === "es" ? "es" : "en"
+  };
 }
 
 function updateTrayMenu(window: BrowserWindow): void {
   if (!tray) return;
-  const showWindow = () => {
-    if (window.isDestroyed()) return;
-    window.show();
-    if (window.isMinimized()) window.restore();
-    window.focus();
-  };
-  tray.setContextMenu(Menu.buildFromTemplate([
+  trayWindow = window;
+  const showWindow = () => showTrayWindow(window);
+  const menu = Menu.buildFromTemplate([
     { label: nativeText("openFlacCast"), click: showWindow },
     { type: "separator" },
     {
@@ -994,9 +1135,18 @@ function updateTrayMenu(window: BrowserWindow): void {
         app.quit();
       }
     }
-  ]));
+  ]);
   tray.removeAllListeners("click");
-  tray.on("click", showWindow);
+  tray.removeAllListeners("right-click");
+  if (process.platform === "darwin") {
+    // macOS: click opens the player popover, right click the menu.
+    tray.setContextMenu(null);
+    tray.on("click", toggleMiniPlayer);
+    tray.on("right-click", () => tray?.popUpContextMenu(menu));
+  } else {
+    tray.setContextMenu(menu);
+    tray.on("click", showWindow);
+  }
 }
 
 type NativeTextKey = "selectMusicFolder" | "selectMusicFiles" | "audioFiles" | "deleteMusicFile" | "moveTrackToTrash" | "thisTrack" | "deleteOriginalDetail"

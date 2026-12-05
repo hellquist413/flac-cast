@@ -137,6 +137,30 @@ export type LibraryResult = {
 
 export type AudioEnvelope = { step: number; levels: Float32Array };
 
+/** What the macOS menu bar player shows; sent by the main window. */
+export type MiniPlayerState = {
+  hasTrack: boolean;
+  isPlaying: boolean;
+  canGoPrevious: boolean;
+  canGoNext: boolean;
+  title?: string;
+  artist?: string;
+  artworkUrl?: string;
+  currentTime: number;
+  duration: number;
+  theme: "lime" | "graphite";
+  font?: string;
+  language: "en" | "es";
+};
+
+export type MiniPlayerCommand = PlaybackCommand | "open" | "hide";
+
+export type MiniPlayerApi = {
+  onState(listener: (state: MiniPlayerState) => void): () => void;
+  command(command: MiniPlayerCommand): void;
+  seek(seconds: number): void;
+};
+
 export type HiresApi = {
   /** RMS envelope of a library track; "colors" and "waveform" share one analysis. */
   analyzeAudio(localUrl: string, consumer?: "colors" | "waveform"): Promise<AudioEnvelope | undefined>;
@@ -179,6 +203,8 @@ export type HiresApi = {
   getLyrics(track: LyricsTrack): Promise<LyricsLookupResult>;
   setTaskbarPlaybackState(state: TaskbarPlaybackState): void;
   onTaskbarPlaybackCommand(listener: (command: PlaybackCommand) => void): () => void;
+  setMiniPlayerState(state: MiniPlayerState): void;
+  onMiniPlayerSeek(listener: (seconds: number) => void): () => void;
   getPlaylists(): Promise<Playlist[]>;
   createPlaylist(name: string): Promise<Playlist[]>;
   updatePlaylist(id: string, changes: { name?: string; artworkDataUrl?: string | null }): Promise<Playlist[]>;

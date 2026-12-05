@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http://127.0.0.1:*; style-src 'self'; script-src 'self'" />
+    <title>Flac Cast</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="mini.css" />
+  </head>
+  <body class="mini-player">
+    <svg width="0" height="0" class="svg-sprite" aria-hidden="true">
+      <symbol id="icon-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z" /></symbol>
+      <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" /></symbol>
+      <symbol id="icon-skip-back" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8ZM5 19V5" /></symbol>
+      <symbol id="icon-skip-forward" viewBox="0 0 24 24"><path d="m5 4 10 8-10 8ZM19 5v14" /></symbol>
+      <symbol id="icon-music" viewBox="0 0 24 24"><path d="M9 18V5l10-2v13M9 9l10-2" /><circle cx="6" cy="18" r="3" /><circle cx="16" cy="16" r="3" /></symbol>
+      <symbol id="icon-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></symbol>
+    </svg>
+    <main class="mini">
+      <div class="mini-now">
+        <div id="mini-artwork" class="mini-artwork"><svg class="control-icon" aria-hidden="true"><use href="#icon-music" /></svg></div>
+        <div class="mini-copy">
+          <strong id="mini-title" data-i18n="noTrackSelected">No track selected</strong>
+          <span id="mini-artist"></span>
+        </div>
+        <button id="mini-open" class="mini-button" type="button" data-i18n-title="openFlacCast" data-i18n-aria="openFlacCast" title="Open Flac Cast" aria-label="Open Flac Cast"><svg class="control-icon" aria-hidden="true"><use href="#icon-open" /></svg></button>
+      </div>
+      <div class="mini-timeline">
+        <span id="mini-time" class="mini-time">0:00</span>
+        <input id="mini-progress" class="timeline" type="range" min="0" max="1" step="any" value="0" data-i18n-aria="playbackPosition" aria-label="Playback position" disabled />
+        <span id="mini-duration" class="mini-time">0:00</span>
+      </div>
+      <div class="mini-controls">
+        <button id="mini-previous" class="mini-button" type="button" data-i18n-title="previousTrack" data-i18n-aria="previousTrack" title="Previous track" aria-label="Previous track" disabled><svg class="control-icon" aria-hidden="true"><use href="#icon-skip-back" /></svg></button>
+        <button id="mini-toggle" class="mini-button mini-toggle" type="button" data-i18n-title="togglePlayback" data-i18n-aria="togglePlayback" title="Play or pause" aria-label="Play or pause" disabled><svg class="control-icon" aria-hidden="true"><use href="#icon-play" /></svg></button>
+        <button id="mini-next" class="mini-button" type="button" data-i18n-title="nextTrack" data-i18n-aria="nextTrack" title="Next track" aria-label="Next track" disabled><svg class="control-icon" aria-hidden="true"><use href="#icon-skip-forward" /></svg></button>
+      </div>
+    </main>
+    <script src="mini.js"></script>
+  </body>
+</html>
