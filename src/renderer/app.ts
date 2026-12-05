@@ -213,7 +213,7 @@ let waveformEnabled = localStorage.getItem("flac-cast-waveform") !== "off";
 let localAudioContext: AudioContext | undefined;
 let localAnalyser: AnalyserNode | undefined;
 // While casting, a silent local copy of the cast track feeds the visualizer.
-type CastShadow = { player: HTMLAudioElement; analyser?: AnalyserNode; failedTrackId?: string };
+type CastShadow = { player: HTMLAudioElement; analyser?: AnalyserNode; failedTrackId?: string; preparingTrackId?: string; preparedTrackId?: string };
 let castShadow: CastShadow | undefined;
 let castClockState: CastState | undefined;
 let castClockAt = 0;
@@ -4460,8 +4460,24 @@ function ensureCastShadow(): CastShadow | undefined {
   const shadow: CastShadow = { player: audio };
   castShadow = shadow;
   audio.addEventListener("error", () => {
-    shadow.failedTrackId = audio.dataset.trackId;
-    renderVisualizerHint();
+    const trackId = audio.dataset.trackId;
+    const track = trackId ? castShadowTrack(trackId) : undefined;
+    const fail = () => {
+      shadow.failedTrackId = trackId;
+      renderVisualizerHint();
+    };
+    if (!track || !trackId || shadow.preparedTrackId === trackId) {
+      fail();
+      return;
+    }
+    // Formats Chromium cannot decode, such as AIFF, play from the WAV copy local playback also uses.
+    shadow.preparedTrackId = trackId;
+    shadow.preparingTrackId = trackId;
+    void window.hires.prepareLocalTrack(track).then((url) => {
+      if (audio.dataset.trackId === trackId) audio.src = url;
+    }, fail).finally(() => {
+      if (shadow.preparingTrackId === trackId) shadow.preparingTrackId = undefined;
+    });
   });
   whenAudioRunning(context, () => {
     const source = context.createMediaElementSource(audio);
@@ -4488,12 +4504,13 @@ function syncCastShadow(): void {
   if (!shadow) return;
   const audio = shadow.player;
   const trackId = state.currentTrackId ?? selectedTrack?.id;
-  if (!trackId || trackId === shadow.failedTrackId || state.playerState !== "PLAYING" || !shadow.analyser) {
+  if (!trackId || trackId === shadow.failedTrackId || trackId === shadow.preparingTrackId
+    || state.playerState !== "PLAYING" || !shadow.analyser) {
     if (!audio.paused) audio.pause();
     return;
   }
   if (audio.dataset.trackId !== trackId) {
-    const track = selectedTrack?.id === trackId ? selectedTrack : libraryTracks.find((candidate) => candidate.id === trackId);
+    const track = castShadowTrack(trackId);
     if (!track) {
       shadow.failedTrackId = trackId;
       return;
@@ -4507,6 +4524,10 @@ function syncCastShadow(): void {
     audio.currentTime = Math.max(0, Math.min(target, audio.duration || target));
   }
   if (audio.paused) void audio.play().catch(() => undefined);
+}
+
+function castShadowTrack(trackId: string): Track | undefined {
+  return selectedTrack?.id === trackId ? selectedTrack : libraryTracks.find((candidate) => candidate.id === trackId);
 }
 
 function pauseCastShadow(): void {
